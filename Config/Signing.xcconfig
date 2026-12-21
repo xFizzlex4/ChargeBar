@@ -1,0 +1,8 @@
+// Default ad-hoc signing so anyone can build ChargeBar without a paid Apple Developer account.
+// To sign with your own Apple Developer Team ID (required for SMAppService helper & App Groups),
+// copy Config/LocalSigning.xcconfig.example to Config/LocalSigning.xcconfig and fill in your Team ID.
+CODE_SIGN_IDENTITY = -
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+PROVISIONING_PROFILE_SPECIFIER =
+#include? "LocalSigning.xcconfig"

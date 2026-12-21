@@ -1,0 +1,617 @@
+import SwiftUI
+import AppKit
+
+public enum PopoverTab: String, CaseIterable, Identifiable {
+    case battery = "Battery"
+    case care = "Care"
+    case devices = "Devices"
+    case energy = "Energy"
+    case alerts = "Alerts"
+
+    public var id: String { rawValue }
+    public var icon: String {
+        switch self {
+        case .battery: return "battery.75percent"
+        case .care: return "leaf.fill"
+        case .devices: return "airpodspro"
+        case .energy: return "bolt.fill"
+        case .alerts: return "bell.badge.fill"
+        }
+    }
+}
+
+public struct DropdownPopoverView: View {
+    @Bindable var coordinator: AppCoordinator
+    @State private var selectedTab: PopoverTab = .battery
+    @State private var energyTimeframe: EnergyTimeframe = .hours24
+
+    public init(coordinator: AppCoordinator, initialTab: PopoverTab = .battery) {
+        self.coordinator = coordinator
+        self._selectedTab = State(initialValue: initialTab)
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            headerBar
+            Divider()
+            tabBar
+            Divider()
+
+            ScrollView {
+                Group {
+                    switch selectedTab {
+                    case .battery:
+                        batteryTab
+                    case .care:
+                        careTab
+                    case .devices:
+                        devicesTab
+                    case .energy:
+                        energyTab
+                    case .alerts:
+                        AlertsTabView(coordinator: coordinator)
+                    }
+                }
+                .padding(14)
+            }
+
+            Divider()
+            footerBar
+        }
+        .frame(width: 390, height: 570)
+        .background(.regularMaterial)
+    }
+
+    // MARK: - Header & Tabs
+
+    private var headerBar: some View {
+        HStack {
+            HStack(spacing: 8) {
+                Image(systemName: coordinator.battery.isCharging ? "bolt.circle.fill" : "battery.100percent.circle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(batteryAccent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("ChargeBar")
+                        .font(.system(size: 14, weight: .bold))
+                    Text(coordinator.battery.isPluggedIn ? coordinator.battery.adapterName : "On Battery • \(coordinator.battery.formattedTimeRemaining)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Text("\(coordinator.battery.percentage)%")
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(batteryAccent)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(PopoverTab.allCases) { tab in
+                Button {
+                    selectedTab = tab
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text(tab.rawValue)
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(selectedTab == tab ? Color.accentColor.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
+    private var footerBar: some View {
+        HStack {
+            Text(coordinator.chargeLimit.careState.rawValue)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Refresh") {
+                coordinator.refreshFast()
+                coordinator.refreshDevices()
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 11))
+            Text("•").foregroundStyle(.quaternary)
+            Button("Quit") {
+                NSApplication.shared.terminate(nil)
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+
+    private var batteryAccent: Color {
+        let pct = coordinator.battery.percentage
+        if coordinator.battery.isCharging { return .green }
+        if pct <= 15 { return .red }
+        if pct <= 35 { return .orange }
+        return .green
+    }
+
+    // MARK: - 1. Battery Tab
+
+    private var batteryTab: some View {
+        let b = coordinator.battery
+        return VStack(spacing: 12) {
+            if b.serviceRecommended {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Service Recommended")
+                            .font(.system(size: 12, weight: .bold))
+                        Text("Battery health or cycle count matches Apple's service criteria.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(10)
+                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            // Hero ring + live power flow
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle()
+                        .stroke(Color.primary.opacity(0.1), lineWidth: 10)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(b.percentage) / 100.0)
+                        .stroke(batteryAccent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    VStack(spacing: 1) {
+                        Text("\(b.percentage)%")
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                        Text(b.isCharging ? "Charging" : (b.isPluggedIn ? "Plugged In" : "Draining"))
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 88, height: 88)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    powerRow(label: "System Load", value: String(format: "%.1f W", b.systemLoadWatts), icon: "cpu")
+                    powerRow(label: "Battery Flow", value: String(format: "%+.1f W", b.batteryPowerWatts), icon: "battery.50percent")
+                    powerRow(label: "Adapter In", value: b.isPluggedIn ? String(format: "%.1f W", b.adapterInputWatts) : "Unplugged", icon: "powerplug")
+                    powerRow(label: b.isCharging ? "Time to Full" : "Time Left", value: b.formattedTimeRemaining, icon: "clock")
+                }
+                Spacer()
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+
+            // Quick Charge Limit Status Bar
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(coordinator.chargeLimit.config.enabled ? "Charge Limit: \(coordinator.chargeLimit.config.limitPercent)%" : "Charge Limit Off")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(coordinator.chargeLimit.careState.rawValue)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(coordinator.chargeLimit.config.topUpTo100Active ? "Cancel Top-Up" : "Top Up 100%") {
+                    coordinator.chargeLimit.toggleTopUpTo100()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .tint(coordinator.chargeLimit.config.topUpTo100Active ? .orange : .green)
+            }
+            .padding(10)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+
+            // Health & Cycles Card
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Battery Health")
+                        .font(.system(size: 12, weight: .semibold))
+                    Spacer()
+                    Text(b.conditionLabel)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(b.serviceRecommended ? .orange : .green)
+                }
+
+                HStack(spacing: 10) {
+                    metricTile(title: "Health (Nominal)", value: String(format: "%.1f%%", b.healthPercent))
+                    metricTile(title: "Health (Raw)", value: String(format: "%.1f%%", b.rawHealthPercent))
+                    metricTile(
+                        title: "Temperature",
+                        value: b.temperatureC.map { String(format: "%.1f°C", $0) } ?? "N/A",
+                        highlight: b.isHot ? .red : nil
+                    )
+                }
+
+                // Cycle Count Progress Bar
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Cycle Count")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(b.cycleCount) / \(b.designCycleCount) rated")
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                    ProgressView(value: b.cycleProgress)
+                        .tint(b.cycleProgress > 0.8 ? .orange : .green)
+                }
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+
+            // Electrical & Raw mAh Grid
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                metricTile(title: "Voltage", value: String(format: "%.2f V", b.voltageVolts))
+                metricTile(title: "Amperage", value: String(format: "%+.2f A", b.amperageAmps))
+                metricTile(title: "Remaining", value: "\(b.rawCurrentCapacityMAh) mAh")
+                metricTile(title: "Current Full", value: "\(b.rawMaxCapacityMAh) mAh")
+                metricTile(title: "Nominal Full", value: "\(b.nominalCapacityMAh) mAh")
+                metricTile(title: "Design Cap", value: "\(b.designCapacityMAh) mAh")
+            }
+        }
+    }
+
+    private func powerRow(label: String, value: String, icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .frame(width: 14)
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+        }
+    }
+
+    private func metricTile(title: String, value: String, highlight: Color? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(highlight ?? .primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    // MARK: - 2. Charge Care Tab
+
+    private var careTab: some View {
+        @Bindable var cl = coordinator.chargeLimit
+        return VStack(alignment: .leading, spacing: 12) {
+            // Hard Charge Limit
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Enable Charge Limit", isOn: $cl.config.enabled)
+                    .font(.system(size: 13, weight: .semibold))
+
+                HStack {
+                    Text("Target Limit")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(cl.config.limitPercent)%")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.green)
+                }
+
+                Slider(
+                    value: Binding(
+                        get: { Double(cl.config.limitPercent) },
+                        set: { cl.config.limitPercent = Int($0.rounded()) }
+                    ),
+                    in: 50...100,
+                    step: 1
+                )
+
+                HStack {
+                    Button(cl.config.topUpTo100Active ? "Cancel Top-Up Override" : "One-Tap Top Up to 100%") {
+                        cl.toggleTopUpTo100()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .tint(cl.config.topUpTo100Active ? .orange : .green)
+                    Spacer()
+                }
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+
+            // Sailing, Auto-Discharge, MagSafe LED
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Sailing Mode (drift before topping up)", isOn: $cl.config.sailingEnabled)
+                    .font(.system(size: 12, weight: .medium))
+
+                if cl.config.sailingEnabled {
+                    HStack {
+                        Text("Drift Band: \(cl.config.sailingFloorPercent)% – \(cl.config.limitPercent)%")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("-\(cl.config.sailingDriftPercent)%")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { Double(cl.config.sailingDriftPercent) },
+                            set: { cl.config.sailingDriftPercent = Int($0.rounded()) }
+                        ),
+                        in: 2...15,
+                        step: 1
+                    )
+                }
+
+                Divider()
+                Toggle("Auto-Discharge down to limit while plugged in", isOn: $cl.config.autoDischargeEnabled)
+                    .font(.system(size: 12, weight: .medium))
+                Toggle("Turn MagSafe LED green when held at limit", isOn: $cl.config.magSafeLEDEnabled)
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+
+            // Privileged Helper Status Card
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: "lock.shield.fill")
+                        .foregroundStyle(cl.helperStatus == .enabled ? .green : .orange)
+                    Text("SMC Privileged Helper")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                    Text(cl.helperStatus.rawValue)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(cl.helperStatus == .enabled ? .green : .secondary)
+                }
+
+                Text("Hardware charge limiting writes AppleSMC keys via app.chargebar.mac.helper (SMAppService daemon). Nothing is installed until you explicitly approve it.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+
+                Text(cl.lastHelperMessage)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    if cl.helperStatus == .enabled {
+                        Button("Disable Helper") { cl.disableHelper() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    } else {
+                        Button("Install & Enable Helper") { cl.enableHelper() }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                    }
+                    Button("Refresh Status") { cl.refreshHelperStatus() }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 11))
+                }
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    // MARK: - 3. Devices Tab
+
+    private var devicesTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Connected & Paired Devices")
+                    .font(.system(size: 12.5, weight: .semibold))
+                Spacer()
+                Text("Sorted by lowest battery")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach(coordinator.devices) { dev in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Image(systemName: dev.category.sfSymbol)
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 22)
+                            .foregroundStyle(colorForPct(dev.lowestReportedPercentage))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(dev.name)
+                                .font(.system(size: 12.5, weight: .semibold))
+                            if let subs = dev.subLevels {
+                                HStack(spacing: 8) {
+                                    if let l = subs.left { Text("L \(l)%") }
+                                    if let r = subs.right { Text("R \(r)%") }
+                                    if let c = subs.chargingCase { Text("Case \(c)%") }
+                                }
+                                .font(.system(size: 10.5, design: .rounded))
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        HStack(spacing: 4) {
+                            if dev.isCharging {
+                                Image(systemName: "bolt.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.green)
+                            }
+                            Text("\(dev.percentage)%")
+                                .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                        }
+                    }
+
+                    ProgressView(value: Double(dev.lowestReportedPercentage), total: 100.0)
+                        .tint(colorForPct(dev.lowestReportedPercentage))
+
+                    if let wh = dev.wiredHealth {
+                        HStack(spacing: 10) {
+                            Text(String(format: "Health %.1f%%", wh.healthPercent))
+                            Text("Cycles \(wh.cycleCount)")
+                            if let t = wh.temperatureC {
+                                Text(String(format: "%.1f°C", t))
+                            }
+                            Text("\(wh.nominalMaxCapacityMAh)/\(wh.designCapacityMAh) mAh")
+                        }
+                        .font(.system(size: 10, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(10)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            // Wired iOS status footer
+            HStack(spacing: 8) {
+                Image(systemName: "cable.connector")
+                    .foregroundStyle(.secondary)
+                Text(coordinator.wirediOSStatus)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func colorForPct(_ pct: Int) -> Color {
+        if pct <= 15 { return .red }
+        if pct <= 35 { return .orange }
+        return .green
+    }
+
+    // MARK: - 4. Energy Insights Tab
+
+    private enum EnergyTimeframe: String, CaseIterable {
+        case hours24 = "24h"
+        case days7 = "7d"
+        case days30 = "30d"
+    }
+
+    private var energyTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Live System Draw")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Text(String(format: "%.1f W", coordinator.battery.systemLoadWatts))
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                }
+                Spacer()
+                Picker("Range", selection: $energyTimeframe) {
+                    ForEach(EnergyTimeframe.allCases, id: \.self) { tf in
+                        Text(tf.rawValue).tag(tf)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 140)
+            }
+            .padding(10)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+
+            if coordinator.energyApps.isEmpty {
+                Text("Sampling running apps...")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 20)
+            } else {
+                ForEach(coordinator.energyApps) { app in
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text(app.name)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .lineLimit(1)
+                                if app.isAnomaly {
+                                    Text("SPIKE")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Color.red.opacity(0.2), in: Capsule())
+                                        .foregroundStyle(.red)
+                                }
+                            }
+                            Text(String(format: "CPU %.1f%% • %.0f wakeups/s", app.cpuPercent, app.wakeupsPerSec))
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        SparklineView(
+                            values: sparkline(for: app),
+                            color: app.isAnomaly ? .red : .accentColor
+                        )
+                        .frame(width: 64, height: 22)
+
+                        Text(String(format: "%.1f W", app.estimatedWatts))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                    .padding(9)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                }
+            }
+        }
+    }
+
+    private func sparkline(for app: EnergyAppSample) -> [Double] {
+        switch energyTimeframe {
+        case .hours24: return app.history24h
+        case .days7: return app.history7d
+        case .days30: return app.history30d
+        }
+    }
+}
+
+private struct SparklineView: View {
+    let values: [Double]
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let maxVal = max(0.01, values.max() ?? 1.0)
+            let minVal = values.min() ?? 0.0
+            let span = max(0.01, maxVal - minVal)
+
+            Path { path in
+                guard values.count >= 2 else { return }
+                for (idx, val) in values.enumerated() {
+                    let x = geo.size.width * CGFloat(idx) / CGFloat(values.count - 1)
+                    let norm = (val - minVal) / span
+                    let y = geo.size.height * (1.0 - CGFloat(norm))
+                    if idx == 0 {
+                        path.move(to: CGPoint(x: x, y: y))
+                    } else {
+                        path.addLine(to: CGPoint(x: x, y: y))
+                    }
+                }
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+        }
+    }
+}

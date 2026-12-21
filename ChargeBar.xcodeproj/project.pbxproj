@@ -1,0 +1,521 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+/* Begin PBXBuildFile section */
+		051B5DDADEFDA6D68CC63D4B /* ChargeBarModels.swift */ = {isa = PBXBuildFile; fileRef = 95B0EE12951E513C8DB82A65 /* ChargeBarModels.swift */; };
+		0B198084474EF7C8874890A7 /* SharedSnapshotStore.swift */ = {isa = PBXBuildFile; fileRef = ADA4FFDA318BFAEE5C6ABD6E /* SharedSnapshotStore.swift */; };
+		CEEC514FB1F99815E4AC2435 /* HelperXPCProtocol.swift */ = {isa = PBXBuildFile; fileRef = 328308D89DB500E5EA3155CA /* HelperXPCProtocol.swift */; };
+		75D1BC0B5BF0472CB8BFB746 /* ChargeBarApp.swift */ = {isa = PBXBuildFile; fileRef = 9FABE310816A651026B5138B /* ChargeBarApp.swift */; };
+		688BBFB6460EDBCB4C47CE3F /* AppCoordinator.swift */ = {isa = PBXBuildFile; fileRef = E9EAA86400B6A16BFFF3AD92 /* AppCoordinator.swift */; };
+		1300258E6061CB58A0C461FA /* ScreenshotRenderer.swift */ = {isa = PBXBuildFile; fileRef = 941EDF7C88EABF88801CDBAE /* ScreenshotRenderer.swift */; };
+		46491657A71229785D5AEFE5 /* IOKitBatteryReader.swift */ = {isa = PBXBuildFile; fileRef = 8FDB4393BDD90F0C18229B7D /* IOKitBatteryReader.swift */; };
+		88F8D550D82D28394742D00B /* DeviceBatteryMonitor.swift */ = {isa = PBXBuildFile; fileRef = 01300AB77C8F718D614E4FD8 /* DeviceBatteryMonitor.swift */; };
+		DD39D69A82B0B10F761C5C8D /* EnergyInsightsMonitor.swift */ = {isa = PBXBuildFile; fileRef = 5325208751F2954538B4A40E /* EnergyInsightsMonitor.swift */; };
+		068236DCA364C9395010E037 /* ChargeLimitController.swift */ = {isa = PBXBuildFile; fileRef = 0D3052FDDB4E4D03A50A824F /* ChargeLimitController.swift */; };
+		74F52F761BF61A1114BF388B /* AlertEngine.swift */ = {isa = PBXBuildFile; fileRef = E5A024E5BC3C2D7D2C697EC0 /* AlertEngine.swift */; };
+		71B410447BF96BF13874B36F /* MenuBarIconRenderer.swift */ = {isa = PBXBuildFile; fileRef = 4D8511FCE426CFC249CA29FF /* MenuBarIconRenderer.swift */; };
+		EEA714650D28EDF55D543A3C /* DynamicIslandAlertWindow.swift */ = {isa = PBXBuildFile; fileRef = DE016CFAA04B44D435121304 /* DynamicIslandAlertWindow.swift */; };
+		B533CB92191054D67D4C2B14 /* DropdownPopoverView.swift */ = {isa = PBXBuildFile; fileRef = 3BD0C3594B2C123612087BE9 /* DropdownPopoverView.swift */; };
+		E13FD1748E71D29E2DB4B869 /* AlertsTabView.swift */ = {isa = PBXBuildFile; fileRef = A5C0A845BA9FE0AEEBEB1EC2 /* AlertsTabView.swift */; };
+		B5EFED9DFAD9DEFAE4C717A5 /* ChargeBarModels.swift */ = {isa = PBXBuildFile; fileRef = 95B0EE12951E513C8DB82A65 /* ChargeBarModels.swift */; };
+		B93049D6EDA2FE487824FCE7 /* SharedSnapshotStore.swift */ = {isa = PBXBuildFile; fileRef = ADA4FFDA318BFAEE5C6ABD6E /* SharedSnapshotStore.swift */; };
+		E09362988256BBD7C87CB350 /* ChargeBarWidgets.swift */ = {isa = PBXBuildFile; fileRef = 8E1CBAF0A195D69798559791 /* ChargeBarWidgets.swift */; };
+		69E7ED7EE5B5F476529F4AAB /* HelperXPCProtocol.swift */ = {isa = PBXBuildFile; fileRef = 328308D89DB500E5EA3155CA /* HelperXPCProtocol.swift */; };
+		57823E769953B03E6968CD4E /* main.swift */ = {isa = PBXBuildFile; fileRef = 843DBE566ABD899CF83B346B /* main.swift */; };
+		2403035866CFF474F0A3E76A /* IOKit.framework */ = {isa = PBXBuildFile; fileRef = 359EB0B02EE466A028FD799F /* IOKit.framework */; };
+		04EC71CF0A95874A18E2CDB7 /* WidgetKit.framework */ = {isa = PBXBuildFile; fileRef = A51868A55A4E082BBCB99448 /* WidgetKit.framework */; };
+		38E58F71A7AF55C28495DE80 /* ServiceManagement.framework */ = {isa = PBXBuildFile; fileRef = 0EF3F102EFBD2B7E0DC5F0B5 /* ServiceManagement.framework */; };
+		D3E94BC7ACE2439D374A09BA /* ApplicationServices.framework */ = {isa = PBXBuildFile; fileRef = 8459EB9804BE75442D6C6134 /* ApplicationServices.framework */; };
+		3417ADCFCD099B4592AE5379 /* WidgetKit.framework */ = {isa = PBXBuildFile; fileRef = A51868A55A4E082BBCB99448 /* WidgetKit.framework */; };
+		39B5FA0EBD1CB55ED860A6DC /* SwiftUI.framework */ = {isa = PBXBuildFile; fileRef = 0FE6165DEBB87AF2989A53E8 /* SwiftUI.framework */; };
+		53AF38004D9DABA1D0FF0653 /* AppIntents.framework */ = {isa = PBXBuildFile; fileRef = 375EDEEA4C52AE3262A0855B /* AppIntents.framework */; };
+		B1657E0E5DB68647351E6B95 /* IOKit.framework */ = {isa = PBXBuildFile; fileRef = 359EB0B02EE466A028FD799F /* IOKit.framework */; };
+		C5C3E65D633A4373B76F93DC /* Foundation.framework */ = {isa = PBXBuildFile; fileRef = F05CCDBA9CD59E674BEA62D4 /* Foundation.framework */; };
+		A1236E89A429D0BA9E568235 /* ChargeBarWidgets.appex */ = {isa = PBXBuildFile; fileRef = B6F0D1689AF3A38D40A7D1D8 /* ChargeBarWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		ABA15C888A997AB2EA0509D0 /* app.chargebar.mac.helper */ = {isa = PBXBuildFile; fileRef = B8BAC386920D69C61351E750 /* app.chargebar.mac.helper */; };
+		86A05E3F866A7B9CEC579C1B /* app.chargebar.mac.helper.plist */ = {isa = PBXBuildFile; fileRef = 65B360B0DA542E263DCE10BA /* app.chargebar.mac.helper.plist */; };
+/* End PBXBuildFile section */
+/* Begin PBXContainerItemProxy section */
+		A049109FB3C44875817C338F = {isa = PBXContainerItemProxy; containerPortal = DD2F90B1E9B3551FE6AF00ED; proxyType = 1; remoteGlobalIDString = 77659AB3DE1B8F41C82F07D9; remoteInfo = ChargeBarWidgets; };
+		E30C7A65E95365BB162D1432 = {isa = PBXContainerItemProxy; containerPortal = DD2F90B1E9B3551FE6AF00ED; proxyType = 1; remoteGlobalIDString = 5CB79E29F520CFA3A67D27BC; remoteInfo = ChargeBarHelper; };
+/* End PBXContainerItemProxy section */
+/* Begin PBXCopyFilesBuildPhase section */
+		E0669E9970FC9C5341A21D06 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A1236E89A429D0BA9E568235 /* ChargeBarWidgets.appex */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C96E0BCDE9162F082E01DD80 /* Embed Privileged Helper */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "Contents/Library/LaunchServices";
+			dstSubfolderSpec = 1;
+			files = (
+				ABA15C888A997AB2EA0509D0 /* app.chargebar.mac.helper */,
+			);
+			name = "Embed Privileged Helper";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A17BD7FF3B68B47952014189 /* Copy LaunchDaemon Plist */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "Contents/Library/LaunchDaemons";
+			dstSubfolderSpec = 1;
+			files = (
+				86A05E3F866A7B9CEC579C1B /* app.chargebar.mac.helper.plist */,
+			);
+			name = "Copy LaunchDaemon Plist";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+/* Begin PBXFileReference section */
+		95B0EE12951E513C8DB82A65 /* ChargeBarModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChargeBarModels.swift; path = Sources/Shared/ChargeBarModels.swift; sourceTree = "<group>"; };
+		ADA4FFDA318BFAEE5C6ABD6E /* SharedSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SharedSnapshotStore.swift; path = Sources/Shared/SharedSnapshotStore.swift; sourceTree = "<group>"; };
+		328308D89DB500E5EA3155CA /* HelperXPCProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HelperXPCProtocol.swift; path = Sources/Shared/HelperXPCProtocol.swift; sourceTree = "<group>"; };
+		9FABE310816A651026B5138B /* ChargeBarApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChargeBarApp.swift; path = Sources/ChargeBar/App/ChargeBarApp.swift; sourceTree = "<group>"; };
+		E9EAA86400B6A16BFFF3AD92 /* AppCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppCoordinator.swift; path = Sources/ChargeBar/App/AppCoordinator.swift; sourceTree = "<group>"; };
+		941EDF7C88EABF88801CDBAE /* ScreenshotRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScreenshotRenderer.swift; path = Sources/ChargeBar/App/ScreenshotRenderer.swift; sourceTree = "<group>"; };
+		8FDB4393BDD90F0C18229B7D /* IOKitBatteryReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = IOKitBatteryReader.swift; path = Sources/ChargeBar/Core/IOKitBatteryReader.swift; sourceTree = "<group>"; };
+		01300AB77C8F718D614E4FD8 /* DeviceBatteryMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceBatteryMonitor.swift; path = Sources/ChargeBar/Core/DeviceBatteryMonitor.swift; sourceTree = "<group>"; };
+		5325208751F2954538B4A40E /* EnergyInsightsMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EnergyInsightsMonitor.swift; path = Sources/ChargeBar/Core/EnergyInsightsMonitor.swift; sourceTree = "<group>"; };
+		0D3052FDDB4E4D03A50A824F /* ChargeLimitController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChargeLimitController.swift; path = Sources/ChargeBar/Core/ChargeLimitController.swift; sourceTree = "<group>"; };
+		E5A024E5BC3C2D7D2C697EC0 /* AlertEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AlertEngine.swift; path = Sources/ChargeBar/Core/AlertEngine.swift; sourceTree = "<group>"; };
+		4D8511FCE426CFC249CA29FF /* MenuBarIconRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MenuBarIconRenderer.swift; path = Sources/ChargeBar/UI/MenuBarIconRenderer.swift; sourceTree = "<group>"; };
+		DE016CFAA04B44D435121304 /* DynamicIslandAlertWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DynamicIslandAlertWindow.swift; path = Sources/ChargeBar/UI/DynamicIslandAlertWindow.swift; sourceTree = "<group>"; };
+		3BD0C3594B2C123612087BE9 /* DropdownPopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DropdownPopoverView.swift; path = Sources/ChargeBar/UI/DropdownPopoverView.swift; sourceTree = "<group>"; };
+		A5C0A845BA9FE0AEEBEB1EC2 /* AlertsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AlertsTabView.swift; path = Sources/ChargeBar/UI/AlertsTabView.swift; sourceTree = "<group>"; };
+		843DBE566ABD899CF83B346B /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = main.swift; path = Sources/ChargeBarHelper/main.swift; sourceTree = "<group>"; };
+		8E1CBAF0A195D69798559791 /* ChargeBarWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChargeBarWidgets.swift; path = Sources/ChargeBarWidgets/ChargeBarWidgets.swift; sourceTree = "<group>"; };
+		1D316D50F067C7C5B71C3F8D /* ChargeBar-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "ChargeBar-Info.plist"; path = "Resources/ChargeBar-Info.plist"; sourceTree = "<group>"; };
+		E5E39465233E0257AB58E4B9 /* ChargeBar.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = ChargeBar.entitlements; path = Resources/ChargeBar.entitlements; sourceTree = "<group>"; };
+		C96F0A608F40EBB6468533BB /* ChargeBarWidgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "ChargeBarWidgets-Info.plist"; path = "Resources/ChargeBarWidgets-Info.plist"; sourceTree = "<group>"; };
+		2E5515C55C01F278E5960A2D /* ChargeBarWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = ChargeBarWidgets.entitlements; path = Resources/ChargeBarWidgets.entitlements; sourceTree = "<group>"; };
+		3FABA2F03BCAEE66B5E00BBE /* ChargeBarHelper-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "ChargeBarHelper-Info.plist"; path = "Resources/ChargeBarHelper-Info.plist"; sourceTree = "<group>"; };
+		65B360B0DA542E263DCE10BA /* app.chargebar.mac.helper.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = app.chargebar.mac.helper.plist; path = Resources/app.chargebar.mac.helper.plist; sourceTree = "<group>"; };
+		E72AF36CA4DDC5099C22C504 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Signing.xcconfig; path = Config/Signing.xcconfig; sourceTree = "<group>"; };
+		359EB0B02EE466A028FD799F /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
+		A51868A55A4E082BBCB99448 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		0EF3F102EFBD2B7E0DC5F0B5 /* ServiceManagement.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ServiceManagement.framework; path = System/Library/Frameworks/ServiceManagement.framework; sourceTree = SDKROOT; };
+		8459EB9804BE75442D6C6134 /* ApplicationServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ApplicationServices.framework; path = System/Library/Frameworks/ApplicationServices.framework; sourceTree = SDKROOT; };
+		0FE6165DEBB87AF2989A53E8 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		375EDEEA4C52AE3262A0855B /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
+		F05CCDBA9CD59E674BEA62D4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		4E0C5A655A58CA6EB01C8D62 /* ChargeBar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChargeBar.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B6F0D1689AF3A38D40A7D1D8 /* ChargeBarWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ChargeBarWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B8BAC386920D69C61351E750 /* app.chargebar.mac.helper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = app.chargebar.mac.helper; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+/* Begin PBXFrameworksBuildPhase section */
+		CA46A97BD62356A699CA3B5B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2403035866CFF474F0A3E76A,
+				04EC71CF0A95874A18E2CDB7,
+				38E58F71A7AF55C28495DE80,
+				D3E94BC7ACE2439D374A09BA,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9F6C632DBA06BD0EBC8BADC1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3417ADCFCD099B4592AE5379,
+				39B5FA0EBD1CB55ED860A6DC,
+				53AF38004D9DABA1D0FF0653,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3319C4A6EA6FB2EBB3BF2949 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1657E0E5DB68647351E6B95,
+				C5C3E65D633A4373B76F93DC,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+/* Begin PBXGroup section */
+		AA0596BBDB4DCC95D5D4F10C = {
+			isa = PBXGroup;
+			children = (
+				647F22983932505F8226C46F,
+				369366657F0CC118760331FE,
+				3C3E84839B99B59B50C6F000,
+				AE7805B56D1DCAFAA071416F,
+			);
+			sourceTree = "<group>";
+		};
+		647F22983932505F8226C46F = {
+			isa = PBXGroup;
+			children = (
+				95B0EE12951E513C8DB82A65,
+				ADA4FFDA318BFAEE5C6ABD6E,
+				328308D89DB500E5EA3155CA,
+				9FABE310816A651026B5138B,
+				E9EAA86400B6A16BFFF3AD92,
+				941EDF7C88EABF88801CDBAE,
+				8FDB4393BDD90F0C18229B7D,
+				01300AB77C8F718D614E4FD8,
+				5325208751F2954538B4A40E,
+				0D3052FDDB4E4D03A50A824F,
+				E5A024E5BC3C2D7D2C697EC0,
+				4D8511FCE426CFC249CA29FF,
+				DE016CFAA04B44D435121304,
+				3BD0C3594B2C123612087BE9,
+				A5C0A845BA9FE0AEEBEB1EC2,
+				843DBE566ABD899CF83B346B,
+				8E1CBAF0A195D69798559791,
+			);
+			name = Sources;
+			sourceTree = "<group>";
+		};
+		369366657F0CC118760331FE = {
+			isa = PBXGroup;
+			children = (
+				1D316D50F067C7C5B71C3F8D,
+				E5E39465233E0257AB58E4B9,
+				C96F0A608F40EBB6468533BB,
+				2E5515C55C01F278E5960A2D,
+				3FABA2F03BCAEE66B5E00BBE,
+				65B360B0DA542E263DCE10BA,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+		3C3E84839B99B59B50C6F000 = {
+			isa = PBXGroup;
+			children = (
+				359EB0B02EE466A028FD799F,
+				A51868A55A4E082BBCB99448,
+				0EF3F102EFBD2B7E0DC5F0B5,
+				8459EB9804BE75442D6C6134,
+				0FE6165DEBB87AF2989A53E8,
+				375EDEEA4C52AE3262A0855B,
+				F05CCDBA9CD59E674BEA62D4,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		AE7805B56D1DCAFAA071416F = {
+			isa = PBXGroup;
+			children = (
+				4E0C5A655A58CA6EB01C8D62,
+				B6F0D1689AF3A38D40A7D1D8,
+				B8BAC386920D69C61351E750,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+/* Begin PBXNativeTarget section */
+		442F3E2D3520F50E2C23A4D6 /* ChargeBar */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CF26649ABF430DF0AF1FF3CD;
+			buildPhases = (
+				AEC72D88D1B85944188C9879,
+				CA46A97BD62356A699CA3B5B,
+				E0669E9970FC9C5341A21D06,
+				C96E0BCDE9162F082E01DD80,
+				A17BD7FF3B68B47952014189,
+			);
+			buildRules = ();
+			dependencies = (
+				C4329FD22BFFD1B9133771CF,
+				1B253B82BDA85CD9A5F55973,
+			);
+			name = ChargeBar;
+			productName = ChargeBar;
+			productReference = 4E0C5A655A58CA6EB01C8D62;
+			productType = "com.apple.product-type.application";
+		};
+		77659AB3DE1B8F41C82F07D9 /* ChargeBarWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3AFCFDF09CD011B42FBF3E82;
+			buildPhases = (
+				CDBE3E4B130CF7C3AA55DDFA,
+				9F6C632DBA06BD0EBC8BADC1,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = ChargeBarWidgets;
+			productName = ChargeBarWidgets;
+			productReference = B6F0D1689AF3A38D40A7D1D8;
+			productType = "com.apple.product-type.app-extension";
+		};
+		5CB79E29F520CFA3A67D27BC /* ChargeBarHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3C87DFFDF9D1530B09841AD1;
+			buildPhases = (
+				72690C843B880A3A09349E85,
+				3319C4A6EA6FB2EBB3BF2949,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = ChargeBarHelper;
+			productName = "app.chargebar.mac.helper";
+			productReference = B8BAC386920D69C61351E750;
+			productType = "com.apple.product-type.tool";
+		};
+/* End PBXNativeTarget section */
+/* Begin PBXProject section */
+		DD2F90B1E9B3551FE6AF00ED /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					442F3E2D3520F50E2C23A4D6 = { ProvisioningStyle = Automatic; };
+					77659AB3DE1B8F41C82F07D9 = { ProvisioningStyle = Automatic; };
+					5CB79E29F520CFA3A67D27BC = { ProvisioningStyle = Automatic; };
+				};
+			};
+			buildConfigurationList = 570D7009BA7F70200C648A59;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = AA0596BBDB4DCC95D5D4F10C;
+			productRefGroup = AE7805B56D1DCAFAA071416F;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				442F3E2D3520F50E2C23A4D6,
+				77659AB3DE1B8F41C82F07D9,
+				5CB79E29F520CFA3A67D27BC,
+			);
+		};
+/* End PBXProject section */
+/* Begin PBXSourcesBuildPhase section */
+		AEC72D88D1B85944188C9879 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				051B5DDADEFDA6D68CC63D4B,
+				0B198084474EF7C8874890A7,
+				CEEC514FB1F99815E4AC2435,
+				75D1BC0B5BF0472CB8BFB746,
+				688BBFB6460EDBCB4C47CE3F,
+				1300258E6061CB58A0C461FA,
+				46491657A71229785D5AEFE5,
+				88F8D550D82D28394742D00B,
+				DD39D69A82B0B10F761C5C8D,
+				068236DCA364C9395010E037,
+				74F52F761BF61A1114BF388B,
+				71B410447BF96BF13874B36F,
+				EEA714650D28EDF55D543A3C,
+				B533CB92191054D67D4C2B14,
+				E13FD1748E71D29E2DB4B869,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CDBE3E4B130CF7C3AA55DDFA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B5EFED9DFAD9DEFAE4C717A5,
+				B93049D6EDA2FE487824FCE7,
+				E09362988256BBD7C87CB350,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		72690C843B880A3A09349E85 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				69E7ED7EE5B5F476529F4AAB,
+				57823E769953B03E6968CD4E,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+/* Begin PBXTargetDependency section */
+		C4329FD22BFFD1B9133771CF = {isa = PBXTargetDependency; target = 77659AB3DE1B8F41C82F07D9; targetProxy = A049109FB3C44875817C338F; };
+		1B253B82BDA85CD9A5F55973 = {isa = PBXTargetDependency; target = 5CB79E29F520CFA3A67D27BC; targetProxy = E30C7A65E95365BB162D1432; };
+/* End PBXTargetDependency section */
+/* Begin XCBuildConfiguration section */
+		D1EDA48FE1C006B0F30332A0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = "arm64 x86_64";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				DEVELOPMENT_TEAM = "";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C8081D2807F80B04E3F1907F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = "arm64 x86_64";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				DEVELOPMENT_TEAM = "";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEPLOYMENT_POSTPROCESSING = YES;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = all;
+				ONLY_ACTIVE_ARCH = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				OTHER_SWIFT_FLAGS = ("$(inherited)", "-debug-prefix-map", "$(SRCROOT)=ChargeBar");
+			};
+			name = Release;
+		};
+		55179AA4F211D1AE3BF13DEE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBar.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 5;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Resources/ChargeBar-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac;
+				PRODUCT_NAME = ChargeBar;
+			};
+			name = Debug;
+		};
+		0CE4AE239F952701BF1BEF58 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBar.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 5;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Resources/ChargeBar-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac;
+				PRODUCT_NAME = ChargeBar;
+			};
+			name = Release;
+		};
+		2788AE3094107525F4547987 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBarWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 5;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Resources/ChargeBarWidgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks");
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.widgets;
+				PRODUCT_NAME = ChargeBarWidgets;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		1FE5F7C089BD4A71EC30FDDA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBarWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 5;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Resources/ChargeBarWidgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks");
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.widgets;
+				PRODUCT_NAME = ChargeBarWidgets;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		1A17CA21AB1F94B1498732D7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				CURRENT_PROJECT_VERSION = 5;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Resources/ChargeBarHelper-Info.plist";
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.helper;
+				PRODUCT_NAME = app.chargebar.mac.helper;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		95573E6128299DB91475A93F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				CURRENT_PROJECT_VERSION = 5;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Resources/ChargeBarHelper-Info.plist";
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.helper;
+				PRODUCT_NAME = app.chargebar.mac.helper;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+/* Begin XCConfigurationList section */
+		570D7009BA7F70200C648A59 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D1EDA48FE1C006B0F30332A0,
+				C8081D2807F80B04E3F1907F,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CF26649ABF430DF0AF1FF3CD = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				55179AA4F211D1AE3BF13DEE,
+				0CE4AE239F952701BF1BEF58,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3AFCFDF09CD011B42FBF3E82 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2788AE3094107525F4547987,
+				1FE5F7C089BD4A71EC30FDDA,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3C87DFFDF9D1530B09841AD1 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A17CA21AB1F94B1498732D7,
+				95573E6128299DB91475A93F,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = DD2F90B1E9B3551FE6AF00ED;
+}

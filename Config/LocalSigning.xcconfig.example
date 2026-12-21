@@ -1,0 +1,6 @@
+// Copy this file to Config/LocalSigning.xcconfig (gitignored) and set your Apple Developer Team ID.
+// Required only if you want to register the privileged SMAppService SMC helper or share App Groups
+// with WidgetKit extensions using your own signing certificate.
+CODE_SIGN_IDENTITY = Apple Development
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE

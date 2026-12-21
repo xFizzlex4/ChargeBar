@@ -1,0 +1,21 @@
+# Xcode build artifacts
+.build-derived/
+build/
+DerivedData/
+*.xcarchive
+*.xcresult
+*.dSYM.zip
+*.dSYM
+
+# Xcode user state
+*.xcuserdata
+*.xcworkspace/xcuserdata/
+xcuserdata/
+
+# Local signing config (contains your Apple Developer Team ID)
+Config/LocalSigning.xcconfig
+
+# macOS and archives
+.DS_Store
+._*
+*.zip
