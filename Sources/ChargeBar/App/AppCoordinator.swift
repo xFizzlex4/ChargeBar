@@ -265,6 +265,10 @@ public final class AppCoordinator {
         popoverVisible = false
         visibleTabIsEnergy = false
         visibleTabIsDevices = false
+        // Per-app energy samples are only shown in the popover, so drop them while closed.
+        if !energyApps.isEmpty {
+            energyApps = []
+        }
         energyTabTimer?.invalidate()
         energyTabTimer = nil
     }

@@ -25,9 +25,6 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 
 ## Features
 
-**App Icon**
-* A photorealistic 9V battery drawn flat, showing the top snap terminals and the front face with an engraved ChargeBar label, set in the standard macOS rounded icon shape.
-
 **Live Wattage in the Menu Bar**
 * Shows the Mac's current power draw in watts right next to the battery icon, read from the SMC `PSTR` sensor that updates continuously.
 * Decimal places: whole watts (`12W`), one decimal (`12.4W`), or two decimals (`12.42W`).
@@ -82,31 +79,49 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 
 ![ChargeBar vs WattSec vs Juicy power benchmark](docs/benchmarks/chargebar-power-benchmark.png)
 
-ChargeBar, WattSec, and Battery Alerts & Health: Juicy (version 1.6.4) were measured at the same time on a MacBook Pro with Apple M5 Pro running macOS 27.3. All three apps ran together over one 60.0 second steady-state window after warmup, with every popover and panel closed, and the Mac on battery at about 80% charge. The numbers come from `proc_pid_rusage` deltas and `top -l 3 -s 30`.
+ChargeBar, WattSec, and Battery Alerts & Health: Juicy (version 1.6.4) were measured together on a MacBook Pro with Apple M5 Pro running macOS 27.3. Two 60.0 second steady-state windows were recorded with every popover and panel closed, and the Mac on battery at about 74% charge. The numbers come from `proc_pid_rusage` deltas and `top -l 3 -s 30`.
 
-| Metric (60.0s idle, all three running at once) | ChargeBar | WattSec | Juicy (free tier) |
+### Test 1: Live 1s wattage in the menu bar
+
+ChargeBar showed live menu bar wattage every 1 second with one decimal place and fixed width, and WattSec ran with its live wattage readout at a 1 second refresh. Juicy ran on its free tier.
+
+| Metric (60.0s, all three running at once) | ChargeBar (1s wattage) | WattSec (1s wattage) | Juicy (free tier) |
 |---|---|---|---|
-| Process CPU (`proc_pid_rusage`) | 0.184% (110.3 ms) | 1.611% (966.9 ms) | 0.111% (66.4 ms) |
-| `top` CPU% (30s intervals) | 0.2% / 0.1% | 1.6% / 1.6% | 0.1% / 0.0% |
-| Measured energy (`proc_pid_rusage`) | 2.09 mJ | 9.30 mJ | 0.75 mJ |
-| `top` Power score (30s intervals) | 0.2 / 0.1 | 1.6 / 1.6 | 0.1 / 0.0 |
-| Idle wakeups (60s delta) | +0 | +6 | +1 |
-| Interrupt wakeups (60s delta) | +65 | +638 | +59 |
-| Memory footprint / RSS | 61.3 MB / 91.9 MB | 20.7 MB / 63.8 MB | 43.1 MB / 105.8 MB |
+| Process CPU (`proc_pid_rusage`) | 0.091% (54.5 ms) | 1.250% (750.1 ms) | 0.027% (16.1 ms) |
+| `top` CPU% (30s intervals) | 0.1% / 0.0% | 1.3% / 1.1% | 0.0% / 0.0% |
+| Measured energy (`proc_pid_rusage`) | 1.28 mJ | 8.09 mJ | 0.55 mJ |
+| `top` Power score (30s intervals) | 0.1 / 0.0 | 1.3 / 1.1 | 0.0 / 0.0 |
+| Idle wakeups (60s delta) | +1 | +2 | +0 |
+| Interrupt wakeups (60s delta) | +74 | +707 | +26 |
+| Memory footprint / RSS | 15.9 MB / 33.7 MB | 20.8 MB / 63.6 MB | 42.4 MB / 105.8 MB |
 
-What each app was doing during the test:
+With live wattage updating every second in both apps, ChargeBar used about 13.7 times less CPU and 6.3 times less energy than WattSec, with far fewer interrupt wakeups (+74 vs +707) and a smaller memory footprint (15.9 MB vs 20.8 MB).
 
-* ChargeBar ran as the full app with live menu bar wattage updating every 1 second, one decimal place, and fixed width.
-* WattSec ran with its live wattage readout at a 1 second refresh.
-* Juicy ran on its free tier without the paid Pro upgrade. Juicy uses adaptive polling, which the app describes as 30 seconds at normal battery levels and 5 seconds below 15%, and it only switches to a 1 second live wattage refresh while its panel is open and the pointer hovers over the power card. Its widget extension was not running.
+### Test 2: Standard menu bar mode, wattage off
 
-ChargeBar used about 8.8 times less CPU and 4.5 times less energy than WattSec while both showed live wattage every second. Juicy on its free tier came in slightly lower than ChargeBar on CPU, energy, and interrupt wakeups, and ChargeBar had the fewest idle wakeups of the three. That gap lines up with how often each app updates: ChargeBar refreshed live wattage every second, while Juicy's adaptive polling runs much less often with its panel closed. A second 60 second run gave the same order, with ChargeBar at 0.257% CPU, Juicy at 0.222%, and WattSec at 1.577%.
+Juicy does not show wattage in the menu bar. It uses adaptive polling, which the app describes as 30 seconds at normal battery levels and 5 seconds below 15%, and it only switches to a 1 second live wattage refresh while its panel is open and the pointer hovers over the power card. For a like for like comparison, ChargeBar's menu bar wattage was turned off, so it ran as a standard menu bar battery app driven by macOS power source notifications and a 60 second housekeeping timer.
 
-ChargeBar also used more memory in this run than in the earlier two app measurement, 61.3 MB of footprint compared with 16.8 MB, because it had been running for about an hour and a half by then, and its peak footprint of 182 MB shows the popover had been opened at some point.
+| Metric (60.0s, all three running at once) | ChargeBar (wattage off) | Juicy (free tier) | WattSec (1s wattage) |
+|---|---|---|---|
+| Process CPU (`proc_pid_rusage`) | 0.061% (36.8 ms) | 0.067% (40.0 ms) | 1.194% (716.3 ms) |
+| `top` CPU% (30s intervals) | 0.0% / 0.0% | 0.0% / 0.0% | 1.2% / 1.1% |
+| Measured energy (`proc_pid_rusage`) | 7.54 mJ | 6.80 mJ | 30.44 mJ |
+| `top` Power score (30s intervals) | 0.0 / 0.0 | 0.0 / 0.0 | 1.2 / 1.1 |
+| Idle wakeups (60s delta) | +1 | +1 | +9 |
+| Interrupt wakeups (60s delta) | +35 | +39 | +754 |
+| Memory footprint / RSS | 15.4 MB / 35.2 MB | 42.3 MB / 105.7 MB | 20.6 MB / 64.1 MB |
+
+With wattage off, ChargeBar used slightly less CPU than Juicy (0.061% vs 0.067%) and had fewer interrupt wakeups (+35 vs +39), with the same idle wakeup count (+1). Juicy measured slightly lower billed energy in this window (6.80 mJ vs 7.54 mJ). ChargeBar used about a third of Juicy's memory footprint (15.4 MB vs 42.3 MB). Billed energy for all three apps was higher in Test 2 than in Test 1, so compare energy within the same test window.
+
+Juicy ran on its free tier without the paid Pro upgrade, and its widget extension was not running.
+
+### Memory after opening the popover
+
+When the popover closes, ChargeBar now releases the SwiftUI view hierarchy and replaces the `NSPopover` itself, because AppKit otherwise keeps the hidden popover window and its view graph alive. In testing, ChargeBar used 16 MB of physical footprint right after launch, about 50 MB while the popover was open, and settled at 37 to 39 MB after closing it, down from about 61 MB before this change. The remaining difference from a fresh launch is mostly memory that macOS keeps for the SwiftUI and Metal frameworks once they have been loaded, plus allocator overhead.
 
 Your numbers will vary with refresh speed, hardware, and what else is running.
 
-To keep idle draw this low, ChargeBar splits menu bar rendering into a cached Core Animation icon layer and a `CATextLayer` for the live wattage text, avoiding full AppKit button redraws and status item replicant snapshots on every tick. Ordinary 1 second ticks run a single zero-allocation 80-byte SMC `PSTR` read on a single coalesced `RunLoop.main` timer with timer tolerance, while battery percentage, charging, and charger plug-in changes are driven by macOS `IOPSNotificationCreateRunLoopSource` events instead of polling. Background device checks and per-app energy history run every 5 minutes while the popover is closed, detailed Bluetooth scans only run when you open the popover, and widgets reload only when the battery percentage changes or every 5 minutes.
+To keep idle draw low, ChargeBar splits menu bar rendering into a cached Core Animation icon layer and a `CATextLayer` for the live wattage text, avoiding full AppKit button redraws and status item replicant snapshots on every tick. Ordinary 1 second ticks run a single zero-allocation 80-byte SMC `PSTR` read on a single coalesced `RunLoop.main` timer with timer tolerance, while battery percentage, charging, and charger plug-in changes are driven by macOS `IOPSNotificationCreateRunLoopSource` events instead of polling. Background device checks and per-app energy history run every 5 minutes while the popover is closed, detailed Bluetooth scans only run when you open the popover, and widgets reload only when the battery percentage changes or every 5 minutes.
 
 ## Download
 

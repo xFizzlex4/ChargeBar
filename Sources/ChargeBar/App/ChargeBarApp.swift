@@ -63,12 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.layer?.addSublayer(wattageLayer)
         }
 
-        popover = NSPopover()
-        popover.contentSize = NSSize(width: 390, height: 570)
-        popover.behavior = .transient
-        popover.animates = true
-        popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: DropdownPopoverView(coordinator: coordinator))
+        popover = makePopover()
+        // The SwiftUI hosting controller is created on demand when the popover opens
+        // and released when it closes, so the closed app never keeps the SwiftUI
+        // view hierarchy or its backing surfaces resident.
 
         coordinator.onMenuBarNeedsRedraw = { [weak self] in
             self?.updateStatusBarIcon()
@@ -173,8 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            showPopover(from: button)
         }
     }
 
@@ -321,6 +318,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func openPopoverFromMenu(_ sender: Any?) {
         guard let button = statusItem.button, !popover.isShown else { return }
+        showPopover(from: button)
+    }
+
+    private func showPopover(from button: NSStatusBarButton) {
+        if popover.contentViewController == nil {
+            popover.contentViewController = NSHostingController(rootView: DropdownPopoverView(coordinator: coordinator))
+        }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
@@ -333,8 +337,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         coordinator.popoverDidOpen()
     }
 
+    private func makePopover() -> NSPopover {
+        let p = NSPopover()
+        p.contentSize = NSSize(width: 390, height: 570)
+        p.behavior = .transient
+        p.animates = true
+        p.delegate = self
+        return p
+    }
+
     func popoverDidClose(_ notification: Notification) {
         coordinator.popoverDidClose()
+        // Drop the SwiftUI hierarchy and the popover window so their view graph,
+        // layer backing stores, and rendering surfaces are freed while closed.
+        // NSPopover keeps its window and the hosting view alive after closing, so
+        // drop the whole popover and build a fresh empty one for the next open.
+        popover.delegate = nil
+        popover.contentViewController = nil
+        popover = makePopover()
     }
 }
 
