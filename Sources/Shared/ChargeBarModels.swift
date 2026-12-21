@@ -449,6 +449,10 @@ public enum MenuBarTheme: String, Codable, CaseIterable, Sendable {
     case arcGauge = "Arc Gauge"
     case segmentedBar = "Segments"
     case compactText = "Compact"
+    case verticalCell = "Vertical Cell"
+    case braunTrack = "Braun Linear Track"
+    case dotMatrix = "Dot Matrix"
+    case chamferedIngot = "Chamfered Ingot"
 }
 
 // MARK: - Shared Widget Payload
@@ -487,4 +491,28 @@ public struct SharedChargeBarPayload: Codable, Equatable, Sendable {
         chargeLimit: ChargeLimitConfig(),
         updatedAt: Date()
     )
+}
+
+// MARK: - App Appearance
+
+/// Appearance override for the ChargeBar popover. The menu bar icon always
+/// follows the real menu bar appearance so it stays legible.
+public enum AppAppearanceMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
+
+    public var id: String { rawValue }
+
+    public static let defaultsKey = "chargebar.appearanceMode.v1"
+
+    public static func load() -> AppAppearanceMode {
+        guard let raw = UserDefaults.standard.string(forKey: defaultsKey),
+              let mode = AppAppearanceMode(rawValue: raw) else { return .system }
+        return mode
+    }
+
+    public func save() {
+        UserDefaults.standard.set(rawValue, forKey: Self.defaultsKey)
+    }
 }

@@ -27,6 +27,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var lastWattsTitle: String?
     private var lastLayoutSignature: String?
     private var lastStatusLength: CGFloat = -1
+    private var lastAppearanceDark: Bool?
+    private var lastBarHeight: CGFloat = -1
+    private var lastLayoutConfig: MenuBarWattageConfig?
+    private var lastIconPercentage: Int?
+    private var lastIconCharging: Bool?
+    private var lastIconLimitActive: Bool?
+    private var lastIconTheme: MenuBarTheme?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -71,6 +78,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         coordinator.onMenuBarNeedsRedraw = { [weak self] in
             self?.updateStatusBarIcon()
         }
+        coordinator.onAppearanceChanged = { [weak self] in
+            self?.applyAppearance()
+        }
         coordinator.start()
         updateStatusBarIcon()
     }
@@ -89,11 +99,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let b = coordinator.latestBattery
         let theme = coordinator.menuBarTheme
         let wattsText = cfg.showWattageInMenuBar ? cfg.formattedWatts(for: b) : ""
+        let barH: CGFloat = max(22, button.bounds.height)
 
-        let iconSize = MenuBarIconRenderer.iconSize(for: theme)
+        // Most 1s wattage ticks change nothing on screen once the text is formatted.
+        // Skip text measurement, signature rebuilds, and the Core Animation transaction
+        // unless the displayed text, icon state, appearance, or bar height changed.
+        if wattsText == lastWattsTitle,
+           b.percentage == lastIconPercentage,
+           b.isCharging == lastIconCharging,
+           limitActive == lastIconLimitActive,
+           theme == lastIconTheme,
+           lastLayoutSignature != nil,
+           isDark == lastAppearanceDark,
+           barH == lastBarHeight,
+           cfg == lastLayoutConfig {
+            return
+        }
+        lastLayoutConfig = cfg
+        lastAppearanceDark = isDark
+        lastBarHeight = barH
+        let iconSig = "\(b.percentage)|\(b.isCharging)|\(limitActive)|\(theme.rawValue)|\(isDark)"
+        lastIconPercentage = b.percentage
+        lastIconCharging = b.isCharging
+        lastIconLimitActive = limitActive
+        lastIconTheme = theme
+
+        let iconSize = MenuBarIconRenderer.iconSize(for: theme, isCharging: b.isCharging)
         let padX: CGFloat = 5
         let gap: CGFloat = 4
-        let barH: CGFloat = max(22, button.bounds.height)
 
         let textWidth: CGFloat
         if cfg.showWattageInMenuBar {
@@ -132,7 +165,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         // 2. Re-render the cached battery icon and tooltip ONLY when battery state, theme, or appearance changes.
-        let iconSig = "\(b.percentage)|\(b.isCharging)|\(limitActive)|\(theme.rawValue)|\(isDark)"
         if iconSig != lastIconSignature {
             lastIconSignature = iconSig
             let img = iconRenderer.renderIconOnly(
@@ -259,6 +291,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         stylesItem.submenu = styles
         menu.addItem(stylesItem)
 
+        let appearances = NSMenu()
+        for mode in AppAppearanceMode.allCases {
+            let item = NSMenuItem(title: mode.rawValue, action: #selector(setAppearanceMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.rawValue
+            item.state = coordinator.appearanceMode == mode ? .on : .off
+            appearances.addItem(item)
+        }
+        let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
+        appearanceItem.submenu = appearances
+        menu.addItem(appearanceItem)
+
         menu.addItem(.separator())
 
         let topUp = NSMenuItem(title: "Top Up to 100%", action: #selector(toggleTopUp(_:)), keyEquivalent: "")
@@ -307,6 +351,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         coordinator.menuBarTheme = theme
     }
 
+    @objc private func setAppearanceMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let mode = AppAppearanceMode(rawValue: raw) else { return }
+        coordinator.appearanceMode = mode
+    }
+
+    /// Applies the appearance override to the popover only. NSApp.appearance is
+    /// left alone so the status item keeps the real menu bar appearance.
+    private func applyAppearance() {
+        let appearance: NSAppearance?
+        switch coordinator.appearanceMode {
+        case .system: appearance = nil
+        case .light: appearance = NSAppearance(named: .aqua)
+        case .dark: appearance = NSAppearance(named: .darkAqua)
+        }
+        popover.appearance = appearance
+    }
+
     @objc private func toggleTopUp(_ sender: Any?) {
         coordinator.chargeLimit.toggleTopUpTo100()
         coordinator.refreshFull()
@@ -325,6 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.contentViewController == nil {
             popover.contentViewController = NSHostingController(rootView: DropdownPopoverView(coordinator: coordinator))
         }
+        applyAppearance()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }

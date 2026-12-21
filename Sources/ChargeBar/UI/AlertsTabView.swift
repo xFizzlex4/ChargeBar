@@ -155,7 +155,11 @@ public struct AlertsTabView: View {
                     ForEach(MenuBarTheme.allCases, id: \.self) { theme in
                         MenuBarThemeButton(
                             theme: theme,
-                            isSelected: coordinator.menuBarTheme == theme
+                            isSelected: coordinator.menuBarTheme == theme,
+                            snapshot: coordinator.battery,
+                            chargeLimitActive: coordinator.chargeLimit.config.enabled && (
+                                coordinator.chargeLimit.careState == .heldAtLimit || coordinator.chargeLimit.careState == .sailing
+                            )
                         ) {
                             coordinator.menuBarTheme = theme
                         }
@@ -249,24 +253,47 @@ private struct AddAlertRuleSheet: View {
 private struct MenuBarThemeButton: View {
     let theme: MenuBarTheme
     let isSelected: Bool
+    let snapshot: BatterySnapshot
+    let chargeLimitActive: Bool
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let previewRenderer = MenuBarIconRenderer()
 
     var body: some View {
         Button(action: action) {
-            Text(theme.rawValue)
-                .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 28)
-                .background(
-                    isSelected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(hovering ? 0.11 : 0.05),
-                    in: RoundedRectangle(cornerRadius: 7)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 7))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+            VStack(spacing: 3) {
+                Image(nsImage: Self.previewRenderer.renderIconOnly(
+                    snapshot: snapshot,
+                    theme: theme,
+                    chargeLimitActive: chargeLimitActive,
+                    isDarkMenuBar: colorScheme == .dark
+                ))
+                .frame(height: 18)
+                Text(theme.rawValue)
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.75)
+                    .frame(height: 24)
+            }
+            .padding(.horizontal, 3)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
+            .background(
+                isSelected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(hovering ? 0.11 : 0.05),
+                in: RoundedRectangle(cornerRadius: 7)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.7) : Color.clear, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .help(theme.rawValue)
     }
 }

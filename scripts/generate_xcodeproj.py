@@ -197,22 +197,22 @@ def main():
     app_common = {
         "CODE_SIGN_ENTITLEMENTS": "Resources/ChargeBar.entitlements",
         "COMBINE_HIDPI_IMAGES": "YES",
-        "CURRENT_PROJECT_VERSION": "5",
+        "CURRENT_PROJECT_VERSION": "7",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBar-Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks"],
-        "MARKETING_VERSION": "0.5",
+        "MARKETING_VERSION": "0.5.5",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac",
         "PRODUCT_NAME": "ChargeBar",
     }
 
     widgets_common = {
         "CODE_SIGN_ENTITLEMENTS": "Resources/ChargeBarWidgets.entitlements",
-        "CURRENT_PROJECT_VERSION": "5",
+        "CURRENT_PROJECT_VERSION": "7",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBarWidgets-Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks"],
-        "MARKETING_VERSION": "0.5",
+        "MARKETING_VERSION": "0.5.5",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac.widgets",
         "PRODUCT_NAME": "ChargeBarWidgets",
         "SKIP_INSTALL": "YES",
@@ -220,10 +220,10 @@ def main():
 
     helper_common = {
         "CREATE_INFOPLIST_SECTION_IN_BINARY": "YES",
-        "CURRENT_PROJECT_VERSION": "5",
+        "CURRENT_PROJECT_VERSION": "7",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBarHelper-Info.plist",
-        "MARKETING_VERSION": "0.5",
+        "MARKETING_VERSION": "0.5.5",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac.helper",
         "PRODUCT_NAME": "app.chargebar.mac.helper",
         "SKIP_INSTALL": "YES",

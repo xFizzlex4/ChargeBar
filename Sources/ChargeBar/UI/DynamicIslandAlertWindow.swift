@@ -168,9 +168,12 @@ public final class DynamicIslandAlertPresenter {
         }
 
         // 2. Dynamic Island Floating Pill Panel
-        let pillWidth: CGFloat = 356
-        let pillHeight: CGFloat = 76
-        let frame = targetFrame(for: payload.position, on: screen, size: NSSize(width: pillWidth, height: pillHeight))
+        // The panel is the pill plus transparent padding on every side so the
+        // pill's colored shadow (radius 16, y offset 6) fades to zero alpha
+        // inside the window instead of being cut off at a rectangle.
+        let pillSize = NSSize(width: Self.pillWidth, height: Self.pillHeight)
+        let pillFrame = pillFrame(for: payload.position, on: screen, pillSize: pillSize)
+        let frame = pillFrame.insetBy(dx: -Self.shadowPadding, dy: -Self.shadowPadding)
 
         let panel = NSPanel(
             contentRect: frame,
@@ -184,9 +187,22 @@ public final class DynamicIslandAlertPresenter {
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 2)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isMovableByWindowBackground = false
-        panel.contentView = NSHostingView(rootView: DynamicIslandPillView(payload: payload) { [weak self] in
+        let hostingView = AlertPillHostingView(rootView: DynamicIslandPillView(payload: payload) { [weak self] in
             self?.dismiss()
         })
+        // Clicks on the transparent shadow padding pass through to whatever is underneath.
+        hostingView.interactiveRect = NSRect(
+            x: Self.shadowPadding,
+            y: Self.shadowPadding,
+            width: Self.pillWidth,
+            height: Self.pillHeight
+        )
+        // Without this, NSHostingView resizes the panel to the pill's fitting
+        // size (336x58), throwing away the transparent padding and clipping
+        // the shadow to the pill's rectangular bounds.
+        hostingView.sizingOptions = []
+        panel.contentView = hostingView
+        panel.setFrame(frame, display: false)
         panel.orderFrontRegardless()
         self.pillPanel = panel
 
@@ -209,7 +225,21 @@ public final class DynamicIslandAlertPresenter {
         glowWindow = nil
     }
 
-    private func targetFrame(for position: AlertPosition, on screen: NSScreen, size: NSSize) -> NSRect {
+    private static let pillWidth: CGFloat = 336
+    private static let pillHeight: CGFloat = 58
+    // Previous layout asked for a 356x76 panel, but NSHostingView shrank it to
+    // the 336x58 pill, anchored to the panel's left and top edges.
+    private static let legacyPanelSize = NSSize(width: 356, height: 76)
+    // Shadow radius 16 reaches roughly 3x its radius, plus the 6 pt downward offset.
+    private static let shadowPadding: CGFloat = 60
+
+    // Returns where the pill itself sits on screen, matching its previous position.
+    private func pillFrame(for position: AlertPosition, on screen: NSScreen, pillSize: NSSize) -> NSRect {
+        let legacy = legacyPanelFrame(for: position, on: screen, size: Self.legacyPanelSize)
+        return NSRect(x: legacy.minX, y: legacy.maxY - pillSize.height, width: pillSize.width, height: pillSize.height)
+    }
+
+    private func legacyPanelFrame(for position: AlertPosition, on screen: NSScreen, size: NSSize) -> NSRect {
         let vf = screen.visibleFrame
         let margin: CGFloat = 14
         switch position {
@@ -222,5 +252,17 @@ public final class DynamicIslandAlertPresenter {
         case .bottomCenter:
             return NSRect(x: vf.midX - size.width / 2, y: vf.minY + margin, width: size.width, height: size.height)
         }
+    }
+}
+
+// Hosting view for the alert panel that only accepts clicks inside the pill,
+// so the transparent padding added for the shadow does not block clicks.
+final class AlertPillHostingView<Content: View>: NSHostingView<Content> {
+    var interactiveRect: NSRect = .zero
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard interactiveRect.contains(local) else { return nil }
+        return super.hitTest(point)
     }
 }

@@ -25,7 +25,25 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
         mach_timebase_info(&info)
         self.timebaseNumer = UInt64(max(1, info.numer))
         self.timebaseDenom = UInt64(max(1, info.denom))
+        // History is loaded on the first sample instead of at launch.
+    }
+
+    private var historyLoaded = false
+
+    private func ensureHistoryLoaded() {
+        guard !historyLoaded else { return }
+        historyLoaded = true
         loadHistory()
+    }
+
+    /// Writes pending history and drops the in-memory copy while nothing displays it.
+    /// The next sample reloads it from disk, so sparklines and baselines stay identical.
+    public func releaseHistoryWhileIdle() {
+        guard historyLoaded else { return }
+        if persistHistory(now: Date(), force: true) {
+            history.removeAll()
+            historyLoaded = false
+        }
     }
 
     private func historyFileURL() -> URL {
@@ -47,7 +65,17 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
     }
 
     private func persistHistoryIfNeeded(now: Date) {
-        guard now.timeIntervalSince(lastPersistDate) >= 60 else { return }
+        _ = persistHistory(now: now, force: false)
+    }
+
+    /// Returns true when the on-disk history is current (written now or nothing pending).
+    @discardableResult
+    private func persistHistory(now: Date, force: Bool) -> Bool {
+        if !force {
+            guard now.timeIntervalSince(lastPersistDate) >= 60 else { return false }
+        } else if lastPersistDate == .distantPast && history.isEmpty {
+            return true
+        }
         lastPersistDate = now
         let cutoff = now.addingTimeInterval(-30 * 24 * 3600)
         for (bundle, points) in history {
@@ -56,8 +84,12 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
         }
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
-        if let data = try? enc.encode(PersistedEnergyHistory(perBundle: history)) {
-            try? data.write(to: historyFileURL(), options: .atomic)
+        guard let data = try? enc.encode(PersistedEnergyHistory(perBundle: history)) else { return false }
+        do {
+            try data.write(to: historyFileURL(), options: .atomic)
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -75,7 +107,11 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
     }
 
     /// Samples running user applications and estimates live energy drain.
-    public func sample(systemLoadWatts: Double, limit: Int = 12) -> [EnergyAppSample] {
+    /// - Parameter buildBreakdown: when false, only the persisted per-app history is
+    ///   updated and no per-app samples or sparklines are built. Used while the popover
+    ///   is closed, where the returned samples are discarded anyway.
+    public func sample(systemLoadWatts: Double, limit: Int = 12, buildBreakdown: Bool = true) -> [EnergyAppSample] {
+        ensureHistoryLoaded()
         let now = Date()
         let apps = NSWorkspace.shared.runningApplications.filter { app in
             app.processIdentifier > 0 && !app.isTerminated && (app.activationPolicy == .regular || app.activationPolicy == .accessory)
@@ -152,6 +188,23 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
 
         // Prune dead PIDs
         previous = previous.filter { activePIDs.contains($0.key) }
+
+        guard buildBreakdown else {
+            // Same history bookkeeping as the full path, without allocating results.
+            let totalScore = max(0.0001, deltas.reduce(0.0) { $0 + $1.rawScore })
+            let allocatableWatts = max(0.5, systemLoadWatts * 0.75)
+            for d in deltas where d.rawScore > 0.05 {
+                let estWatts = d.energyWattsDirect > 0.01
+                    ? min(systemLoadWatts, d.energyWattsDirect)
+                    : (d.rawScore / totalScore) * allocatableWatts
+                var pts = history[d.bundleId] ?? []
+                pts.append(EnergyHistoryPoint(timestamp: now, score: d.rawScore, watts: estWatts))
+                history[d.bundleId] = Array(pts.suffix(720))
+            }
+            persistHistoryIfNeeded(now: now)
+            releaseHistoryWhileIdle()
+            return []
+        }
 
         let totalScore = max(0.0001, deltas.reduce(0.0) { $0 + $1.rawScore })
         let allocatableWatts = max(0.5, systemLoadWatts * 0.75)

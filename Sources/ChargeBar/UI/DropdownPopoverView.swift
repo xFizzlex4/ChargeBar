@@ -32,6 +32,14 @@ public struct DropdownPopoverView: View {
         self._selectedTab = State(initialValue: initialTab)
     }
 
+    private var preferredScheme: ColorScheme? {
+        switch coordinator.appearanceMode {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             headerBar
@@ -69,6 +77,7 @@ public struct DropdownPopoverView: View {
         }
         .frame(width: 390, height: 570)
         .background(.regularMaterial)
+        .preferredColorScheme(preferredScheme)
         .onAppear {
             coordinator.setVisibleTab(isEnergy: selectedTab == .energy, isDevices: selectedTab == .devices)
         }

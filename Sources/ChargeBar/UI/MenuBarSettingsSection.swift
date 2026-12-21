@@ -53,6 +53,14 @@ public struct MenuBarSettingsSection: View {
                 }
             }
 
+            settingRow("Appearance") {
+                Picker("Appearance", selection: $coordinator.appearanceMode) {
+                    ForEach(AppAppearanceMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+            }
+
             Divider()
 
             Toggle("Launch at Login", isOn: Binding(

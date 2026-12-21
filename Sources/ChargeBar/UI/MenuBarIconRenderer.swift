@@ -3,7 +3,9 @@ import AppKit
 public final class MenuBarIconRenderer {
     public init() {}
 
-    public static func iconSize(for theme: MenuBarTheme) -> NSSize {
+    /// Icon canvas is 18 pt tall for every style; the four Juno styles are drawn
+    /// centered inside it. Dot Matrix adds its 4 pt charging bolt slot only while charging.
+    public static func iconSize(for theme: MenuBarTheme, isCharging: Bool = false) -> NSSize {
         switch theme {
         case .iPhonePill: return NSSize(width: 34, height: 18)
         case .classic:    return NSSize(width: 44, height: 18)
@@ -13,6 +15,10 @@ public final class MenuBarIconRenderer {
         case .arcGauge:   return NSSize(width: 26, height: 18)
         case .segmentedBar: return NSSize(width: 32, height: 18)
         case .compactText: return NSSize(width: 32, height: 18)
+        case .verticalCell: return NSSize(width: 11, height: 18)
+        case .braunTrack: return NSSize(width: 26, height: 18)
+        case .dotMatrix: return NSSize(width: isCharging ? 30 : 26, height: 18)
+        case .chamferedIngot: return NSSize(width: 24, height: 18)
         }
     }
 
@@ -27,7 +33,7 @@ public final class MenuBarIconRenderer {
             theme: theme,
             chargeLimitActive: chargeLimitActive,
             isDarkMenuBar: isDarkMenuBar,
-            size: Self.iconSize(for: theme)
+            size: Self.iconSize(for: theme, isCharging: snapshot.isCharging)
         )
     }
 
@@ -38,7 +44,7 @@ public final class MenuBarIconRenderer {
         isDarkMenuBar: Bool,
         wattageConfig: MenuBarWattageConfig = MenuBarWattageConfig(showWattageInMenuBar: false, decimalPlaces: 1, updateIntervalSeconds: 3, fixedWidth: false)
     ) -> NSImage {
-        let size = Self.iconSize(for: theme)
+        let size = Self.iconSize(for: theme, isCharging: snapshot.isCharging)
 
         guard wattageConfig.showWattageInMenuBar else {
             return renderIcon(snapshot: snapshot, theme: theme, chargeLimitActive: chargeLimitActive, isDarkMenuBar: isDarkMenuBar, size: size)
@@ -101,6 +107,8 @@ public final class MenuBarIconRenderer {
                 self.drawSegmentedBar(in: rect, pct: snapshot.percentage, accent: accent, fg: fg)
             case .compactText:
                 self.drawCompactText(in: rect, pct: snapshot.percentage, isCharging: snapshot.isCharging, accent: accent, fg: fg)
+            case .verticalCell, .braunTrack, .dotMatrix, .chamferedIngot:
+                self.drawJunoStyle(theme, in: rect, pct: snapshot.percentage, isCharging: snapshot.isCharging, chargeLimitActive: chargeLimitActive, isDark: isDarkMenuBar)
             }
             return true
         }
@@ -389,5 +397,274 @@ extension MenuBarIconRenderer {
             NSBezierPath(ovalIn: NSRect(x: x0 + 0.5, y: rect.midY - 3.0, width: 6.0, height: 6.0)).fill()
         }
         text.draw(at: NSPoint(x: x0 + markerW + gap, y: rect.midY - sz.height / 2), withAttributes: attrs)
+    }
+}
+
+// MARK: - Juno styles (Vertical Cell, Braun Linear Track, Dot Matrix, Chamfered Ingot)
+
+extension MenuBarIconRenderer {
+    private struct JunoPalette {
+        let fg: NSColor
+        let status: NSColor
+
+        init(pct: Int, chargeLimitActive: Bool, isDark: Bool) {
+            fg = isDark
+                ? NSColor(srgbRed: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF7 / 255, alpha: 1)
+                : NSColor(srgbRed: 0x1D / 255, green: 0x1D / 255, blue: 0x1F / 255, alpha: 1)
+            if chargeLimitActive || pct > 35 {
+                status = isDark
+                    ? NSColor(srgbRed: 0x34 / 255, green: 0xC7 / 255, blue: 0x59 / 255, alpha: 1)
+                    : NSColor(srgbRed: 0x24 / 255, green: 0x8A / 255, blue: 0x3D / 255, alpha: 1)
+            } else if pct > 15 {
+                status = isDark
+                    ? NSColor(srgbRed: 0xFF / 255, green: 0xD6 / 255, blue: 0x0A / 255, alpha: 1)
+                    : NSColor(srgbRed: 0xB2 / 255, green: 0x50 / 255, blue: 0x00 / 255, alpha: 1)
+            } else {
+                status = isDark
+                    ? NSColor(srgbRed: 0xFF / 255, green: 0x45 / 255, blue: 0x3A / 255, alpha: 1)
+                    : NSColor(srgbRed: 0xD7 / 255, green: 0x00 / 255, blue: 0x15 / 255, alpha: 1)
+            }
+        }
+    }
+
+    /// Micro-bolt in spec coordinates (top-left origin, y down), centered on `center`.
+    private static func microBolt(center: CGPoint, height: CGFloat, width: CGFloat? = nil) -> CGPath {
+        let unit: [CGPoint] = [
+            CGPoint(x: 0.60, y: 0.00), CGPoint(x: 0.10, y: 0.57), CGPoint(x: 0.44, y: 0.57),
+            CGPoint(x: 0.36, y: 1.00), CGPoint(x: 0.92, y: 0.41), CGPoint(x: 0.55, y: 0.41)
+        ]
+        let w = width ?? height * 0.82
+        let x0 = center.x - w / 2
+        let y0 = center.y - height / 2
+        let path = CGMutablePath()
+        for (i, u) in unit.enumerated() {
+            let pt = CGPoint(x: x0 + u.x * w, y: y0 + u.y * height)
+            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    private static func octagon(in r: CGRect, cut: CGFloat) -> CGPath {
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: r.minX + cut, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - cut, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + cut))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - cut))
+        p.addLine(to: CGPoint(x: r.maxX - cut, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + cut, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY - cut))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + cut))
+        p.closeSubpath()
+        return p
+    }
+
+    private static func circle(center: CGPoint, radius: CGFloat) -> CGPath {
+        CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), transform: nil)
+    }
+
+    private static func fill(_ ctx: CGContext, _ path: CGPath, _ color: NSColor) {
+        ctx.setFillColor(color.cgColor)
+        ctx.addPath(path)
+        ctx.fillPath()
+    }
+
+    /// Punches the shape (optionally expanded by a round stroke) out to transparent,
+    /// which shows the menu bar background. Optionally limited to `clip`.
+    private static func knockout(_ ctx: CGContext, _ path: CGPath, strokeWidth: CGFloat = 0, clip: CGPath? = nil) {
+        ctx.saveGState()
+        if let clip {
+            ctx.addPath(clip)
+            ctx.clip()
+        }
+        ctx.setBlendMode(.destinationOut)
+        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.setStrokeColor(NSColor.black.cgColor)
+        ctx.addPath(path)
+        if strokeWidth > 0 {
+            ctx.setLineWidth(strokeWidth)
+            ctx.setLineJoin(.round)
+            ctx.drawPath(using: .fillStroke)
+        } else {
+            ctx.fillPath()
+        }
+        ctx.restoreGState()
+    }
+
+    fileprivate func drawJunoStyle(
+        _ theme: MenuBarTheme,
+        in rect: NSRect,
+        pct: Int,
+        isCharging: Bool,
+        chargeLimitActive: Bool,
+        isDark: Bool
+    ) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let palette = JunoPalette(pct: pct, chargeLimitActive: chargeLimitActive, isDark: isDark)
+        let p = CGFloat(max(0, min(100, pct))) / 100.0
+        let designHeight: CGFloat
+        switch theme {
+        case .verticalCell: designHeight = 15
+        case .dotMatrix: designHeight = 6
+        default: designHeight = 12
+        }
+
+        // Work in the spec's top-left, y-down coordinate space, vertically centered in the 18 pt canvas.
+        ctx.saveGState()
+        ctx.translateBy(x: rect.minX, y: rect.minY + (rect.height + designHeight) / 2)
+        ctx.scaleBy(x: 1, y: -1)
+
+        switch theme {
+        case .verticalCell:
+            drawVerticalCell(ctx, p: p, isCharging: isCharging, palette: palette)
+        case .braunTrack:
+            drawBraunTrack(ctx, p: p, isCharging: isCharging, palette: palette)
+        case .dotMatrix:
+            drawDotMatrix(ctx, p: p, isCharging: isCharging, palette: palette)
+        case .chamferedIngot:
+            drawChamferedIngot(ctx, p: p, isCharging: isCharging, palette: palette)
+        default:
+            break
+        }
+        ctx.restoreGState()
+    }
+
+    /// 01 Vertical Cell, 11 x 15 pt.
+    private func drawVerticalCell(_ ctx: CGContext, p: CGFloat, isCharging: Bool, palette: JunoPalette) {
+        let nub = CGMutablePath()
+        nub.move(to: CGPoint(x: 3.5, y: 1.5))
+        nub.addLine(to: CGPoint(x: 3.5, y: 0.8))
+        nub.addArc(tangent1End: CGPoint(x: 3.5, y: 0), tangent2End: CGPoint(x: 4.3, y: 0), radius: 0.8)
+        nub.addLine(to: CGPoint(x: 6.7, y: 0))
+        nub.addArc(tangent1End: CGPoint(x: 7.5, y: 0), tangent2End: CGPoint(x: 7.5, y: 0.8), radius: 0.8)
+        nub.addLine(to: CGPoint(x: 7.5, y: 1.5))
+        nub.closeSubpath()
+        Self.fill(ctx, nub, palette.fg.withAlphaComponent(0.85))
+
+        let shell = CGPath(roundedRect: CGRect(x: 0, y: 2, width: 11, height: 13), cornerWidth: 2.2, cornerHeight: 2.2, transform: nil)
+        let bolt = Self.microBolt(center: CGPoint(x: 5.5, y: 8.5), height: 6.2)
+
+        ctx.saveGState()
+        if isCharging {
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+
+        let strokePath = CGPath(roundedRect: CGRect(x: 0.5, y: 2.5, width: 10, height: 12), cornerWidth: 1.7, cornerHeight: 1.7, transform: nil)
+        ctx.setStrokeColor(palette.fg.withAlphaComponent(0.9).cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(strokePath)
+        ctx.strokePath()
+
+        if p > 0 {
+            ctx.saveGState()
+            ctx.addPath(CGPath(roundedRect: CGRect(x: 1.5, y: 3.5, width: 8, height: 10), cornerWidth: 0.9, cornerHeight: 0.9, transform: nil))
+            ctx.clip()
+            ctx.setFillColor(palette.status.cgColor)
+            ctx.fill(CGRect(x: 1.5, y: 13.5 - 10 * p, width: 8, height: 10 * p))
+            ctx.restoreGState()
+        }
+
+        if isCharging {
+            Self.knockout(ctx, bolt, strokeWidth: 1.1, clip: shell)
+            ctx.endTransparencyLayer()
+        }
+        ctx.restoreGState()
+
+        if isCharging {
+            Self.fill(ctx, bolt, palette.fg)
+        }
+    }
+
+    /// 02 Braun Linear Track, 26 x 12 pt.
+    private func drawBraunTrack(_ ctx: CGContext, p: CGFloat, isCharging: Bool, palette: JunoPalette) {
+        let dotCenter = CGPoint(x: 3.0 + 20.0 * p, y: 6)
+
+        Self.fill(ctx, CGPath(roundedRect: CGRect(x: 2.25, y: 4.9, width: 21.5, height: 2.2), cornerWidth: 1.1, cornerHeight: 1.1, transform: nil),
+                  palette.fg.withAlphaComponent(0.18))
+
+        if p > 0 {
+            let end = max(dotCenter.x, 2.25 + 2.2)
+            Self.fill(ctx, CGPath(roundedRect: CGRect(x: 2.25, y: 4.9, width: end - 2.25, height: 2.2), cornerWidth: 1.1, cornerHeight: 1.1, transform: nil),
+                      palette.status)
+        }
+
+        if isCharging {
+            ctx.saveGState()
+            ctx.setShadow(offset: .zero, blur: 1.8, color: palette.status.withAlphaComponent(0.75).cgColor)
+            Self.fill(ctx, Self.circle(center: dotCenter, radius: 2.85), palette.status.withAlphaComponent(0.75))
+            ctx.restoreGState()
+        }
+
+        // 0.6 pt gap ring separates the dot from the track.
+        Self.knockout(ctx, Self.circle(center: dotCenter, radius: 2.85))
+        Self.fill(ctx, Self.circle(center: dotCenter, radius: 2.25), palette.status)
+
+        if isCharging {
+            Self.knockout(ctx, Self.microBolt(center: dotCenter, height: 3.1))
+        }
+    }
+
+    /// 03 Dot Matrix, 26 x 6 pt, plus a 4 pt bolt slot while charging.
+    private func drawDotMatrix(_ ctx: CGContext, p: CGFloat, isCharging: Bool, palette: JunoPalette) {
+        let k = 5 * p
+        for i in 0..<5 {
+            let c = CGPoint(x: 1.8 + 5.6 * CGFloat(i), y: 3)
+            Self.fill(ctx, Self.circle(center: c, radius: 1.8), palette.fg.withAlphaComponent(0.2))
+            let frac = max(0, min(1, k - CGFloat(i)))
+            if frac > 0 {
+                let r = 1.8 * (0.45 + 0.55 * frac)
+                Self.fill(ctx, Self.circle(center: c, radius: r), palette.status.withAlphaComponent(0.35 + 0.65 * frac))
+            }
+        }
+        if isCharging {
+            Self.fill(ctx, Self.microBolt(center: CGPoint(x: 28.1, y: 3), height: 5.6, width: 3.4), palette.fg)
+        }
+    }
+
+    /// 12 Chamfered Ingot, 24 x 12 pt.
+    private func drawChamferedIngot(_ ctx: CGContext, p: CGFloat, isCharging: Bool, palette: JunoPalette) {
+        let shell = Self.octagon(in: CGRect(x: 0, y: 0, width: 24, height: 12), cut: 2.5)
+        let well = Self.octagon(in: CGRect(x: 2.15, y: 2.15, width: 19.7, height: 7.7), cut: 1.55)
+        let bolt = Self.microBolt(center: CGPoint(x: 12, y: 6), height: 6.6)
+
+        ctx.saveGState()
+        if isCharging {
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+
+        ctx.setStrokeColor(palette.fg.withAlphaComponent(0.9).cgColor)
+        ctx.setLineWidth(1.1)
+        ctx.setLineJoin(.miter)
+        ctx.addPath(Self.octagon(in: CGRect(x: 0.55, y: 0.55, width: 22.9, height: 10.9), cut: 2.5))
+        ctx.strokePath()
+
+        Self.fill(ctx, well, palette.fg.withAlphaComponent(0.12))
+
+        if p >= 1 {
+            Self.fill(ctx, well, palette.status)
+        } else if p > 0 {
+            let edge = 2.15 + 19.7 * p
+            let fillPath = CGMutablePath()
+            fillPath.move(to: CGPoint(x: 0, y: 0))
+            fillPath.addLine(to: CGPoint(x: edge + 0.8, y: 0))
+            fillPath.addLine(to: CGPoint(x: edge - 0.8, y: 12))
+            fillPath.addLine(to: CGPoint(x: 0, y: 12))
+            fillPath.closeSubpath()
+            ctx.saveGState()
+            ctx.addPath(well)
+            ctx.clip()
+            Self.fill(ctx, fillPath, palette.status)
+            ctx.restoreGState()
+        }
+
+        if isCharging {
+            Self.knockout(ctx, bolt, strokeWidth: 1.1, clip: shell)
+            ctx.endTransparencyLayer()
+        }
+        ctx.restoreGState()
+
+        if isCharging {
+            Self.fill(ctx, bolt, palette.fg)
+        }
     }
 }

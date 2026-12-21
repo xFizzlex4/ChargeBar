@@ -39,7 +39,16 @@ public final class AppCoordinator {
     public private(set) var launchAtLoginNeedsApproval: Bool = LaunchAtLogin.requiresApproval
     public private(set) var launchAtLoginMessage: String?
 
+    public var appearanceMode: AppAppearanceMode {
+        didSet {
+            guard appearanceMode != oldValue else { return }
+            appearanceMode.save()
+            onAppearanceChanged?()
+        }
+    }
+
     public var onMenuBarNeedsRedraw: (() -> Void)?
+    public var onAppearanceChanged: (() -> Void)?
 
     private let batteryReader = IOKitBatteryReader()
     private let deviceMonitor = DeviceBatteryMonitor()
@@ -62,6 +71,7 @@ public final class AppCoordinator {
     private var lastSnapshotSaveAt = Date.distantPast
     private var lastWidgetReloadAt = Date.distantPast
     private var lastWidgetPercentage: Int?
+    private var lastWidgetSignature: String?
     private var deviceScanInFlight = false
     private var lastDeviceScanWasDetailed = false
 
@@ -82,6 +92,7 @@ public final class AppCoordinator {
             self.menuBarTheme = .iPhonePill
         }
         self.wattageConfig = MenuBarWattageConfig.load()
+        self.appearanceMode = AppAppearanceMode.load()
 
         alertEngine.onPresentAlert = { [weak self] payload in
             Task { @MainActor in
@@ -198,7 +209,12 @@ public final class AppCoordinator {
 
     private func sampleEnergy() {
         lastEnergySampleAt = Date()
-        let samples = energyMonitor.sample(systemLoadWatts: latestBattery.systemLoadWatts, limit: 12)
+        // While closed nothing shows per-app samples, so only record history.
+        let samples = energyMonitor.sample(
+            systemLoadWatts: latestBattery.systemLoadWatts,
+            limit: 12,
+            buildBreakdown: popoverVisible
+        )
         if popoverVisible {
             energyApps = samples
         }
@@ -227,25 +243,42 @@ public final class AppCoordinator {
         }
     }
 
-    /// Writes the shared widget snapshot sparingly and reloads widgets only when the
-    /// battery percentage changes or every five minutes.
+    /// State the widgets actually draw, excluding live wattage, so 1s wattage
+    /// ticks never trigger WidgetKit reloads.
+    private var widgetSignature: String {
+        let b = latestBattery
+        let limit = chargeLimit.config
+        var parts = [
+            "\(b.percentage)", "\(b.isCharging)", "\(b.isPluggedIn)", "\(b.fullyCharged)",
+            "\(b.timeRemainingMinutes ?? -1)", "\(Int(b.healthPercent.rounded()))", "\(b.cycleCount)",
+            "\(b.conditionLabel)", "\(Int((b.temperatureC ?? -100).rounded()))",
+            "\(limit.enabled)", "\(limit.limitPercent)", "\(limit.topUpTo100Active)"
+        ]
+        for d in devices {
+            parts.append("\(d.id):\(d.percentage):\(d.isCharging):\(d.isConnected):\(d.subLevels?.left ?? -1):\(d.subLevels?.right ?? -1):\(d.subLevels?.chargingCase ?? -1)")
+        }
+        return parts.joined(separator: "|")
+    }
+
+    /// Writes the shared widget snapshot and reloads widgets only when something
+    /// a widget displays changed, or every five minutes as a safety net.
     private func publishSnapshot(force: Bool) {
         let now = Date()
-        let pctChanged = lastWidgetPercentage != latestBattery.percentage
-        guard force || pctChanged || now.timeIntervalSince(lastSnapshotSaveAt) >= Self.widgetReloadInterval else { return }
-        let reload = pctChanged || now.timeIntervalSince(lastWidgetReloadAt) >= Self.widgetReloadInterval
+        let signature = widgetSignature
+        let changed = signature != lastWidgetSignature
+        let stale = now.timeIntervalSince(lastSnapshotSaveAt) >= Self.widgetReloadInterval
+        guard force || changed || stale else { return }
         let payload = SharedChargeBarPayload(
             battery: latestBattery,
             devices: devices,
             chargeLimit: chargeLimit.config,
             updatedAt: now
         )
-        SharedSnapshotStore.shared.save(payload, reloadWidgets: reload)
+        SharedSnapshotStore.shared.save(payload, reloadWidgets: true)
         lastSnapshotSaveAt = now
-        if reload {
-            lastWidgetReloadAt = now
-            lastWidgetPercentage = latestBattery.percentage
-        }
+        lastWidgetReloadAt = now
+        lastWidgetPercentage = latestBattery.percentage
+        lastWidgetSignature = signature
     }
 
     // MARK: - Popover visibility
@@ -271,6 +304,8 @@ public final class AppCoordinator {
         }
         energyTabTimer?.invalidate()
         energyTabTimer = nil
+        // Energy history is only displayed in the popover. Save it and free it until needed.
+        energyMonitor.releaseHistoryWhileIdle()
     }
 
     public func setVisibleTab(isEnergy: Bool, isDevices: Bool) {
