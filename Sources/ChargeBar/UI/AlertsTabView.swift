@@ -102,6 +102,8 @@ public struct AlertsTabView: View {
                             Image(systemName: "trash")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -137,17 +139,28 @@ public struct AlertsTabView: View {
             .padding(10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
 
+            // Menu Bar wattage readout and Launch at Login
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Menu Bar and Startup")
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10)
+                MenuBarSettingsSection(coordinator: coordinator, showsHeader: false)
+            }
+
             // Menu Bar Icon Theme
             VStack(alignment: .leading, spacing: 6) {
                 Text("Menu Bar Icon Style")
                     .font(.system(size: 12, weight: .semibold))
-                Picker("Theme", selection: $coordinator.menuBarTheme) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                     ForEach(MenuBarTheme.allCases, id: \.self) { theme in
-                        Text(theme.rawValue).tag(theme)
+                        MenuBarThemeButton(
+                            theme: theme,
+                            isSelected: coordinator.menuBarTheme == theme
+                        ) {
+                            coordinator.menuBarTheme = theme
+                        }
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
             }
             .padding(10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
@@ -230,5 +243,30 @@ private struct AddAlertRuleSheet: View {
         }
         .padding(16)
         .frame(width: 320)
+    }
+}
+
+private struct MenuBarThemeButton: View {
+    let theme: MenuBarTheme
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(theme.rawValue)
+                .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .background(
+                    isSelected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(hovering ? 0.11 : 0.05),
+                    in: RoundedRectangle(cornerRadius: 7)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7))
+                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }

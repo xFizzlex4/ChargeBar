@@ -11,23 +11,26 @@ private struct DiagnosticsReport: Codable {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private let coordinator = AppCoordinator()
     private let iconRenderer = MenuBarIconRenderer()
+    private var lastRenderSignature: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.action = #selector(togglePopover(_:))
+            button.action = #selector(statusItemClicked(_:))
             button.target = self
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         popover = NSPopover()
         popover.contentSize = NSSize(width: 390, height: 570)
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.contentViewController = NSHostingController(rootView: DropdownPopoverView(coordinator: coordinator))
 
         coordinator.onMenuBarNeedsRedraw = { [weak self] in
@@ -47,25 +50,203 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let limitActive = coordinator.chargeLimit.config.enabled && (
             coordinator.chargeLimit.careState == .heldAtLimit || coordinator.chargeLimit.careState == .sailing
         )
+        let cfg = coordinator.wattageConfig
+        let b = coordinator.latestBattery
+        let wattsText = cfg.showWattageInMenuBar ? cfg.formattedWatts(for: b) : ""
+        let signature = "\(b.percentage)|\(b.isCharging)|\(limitActive)|\(coordinator.menuBarTheme.rawValue)|\(isDark)|\(wattsText)|\(cfg.fixedWidth)|\(cfg.decimalPlaces)"
+        guard signature != lastRenderSignature else { return }
+        lastRenderSignature = signature
+
         let img = iconRenderer.render(
-            snapshot: coordinator.battery,
+            snapshot: b,
             theme: coordinator.menuBarTheme,
             chargeLimitActive: limitActive,
-            isDarkMenuBar: isDark
+            isDarkMenuBar: isDark,
+            wattageConfig: cfg
         )
         button.image = img
-        button.toolTip = "ChargeBar • \(coordinator.battery.percentage)% (\(coordinator.battery.conditionLabel))"
+        let watts = coordinator.wattageConfig.formattedWatts(for: coordinator.latestBattery)
+        button.toolTip = "ChargeBar • \(coordinator.latestBattery.percentage)% (\(coordinator.latestBattery.conditionLabel)) • \(watts)"
     }
 
-    @objc private func togglePopover(_ sender: Any?) {
+    @objc private func statusItemClicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        let isRightClick = event?.type == .rightMouseUp
+        let isControlClick = event?.type == .leftMouseUp && (event?.modifierFlags.contains(.control) ?? false)
+        if isRightClick || isControlClick {
+            showContextMenu()
+            return
+        }
+        togglePopover(sender)
+    }
+
+    private func togglePopover(_ sender: Any?) {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            coordinator.refreshFast()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
+    }
+
+
+    // MARK: - Right-click menu
+
+    private func showContextMenu() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        let menu = buildContextMenu()
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    private func buildContextMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let b = coordinator.latestBattery
+        let cfg = coordinator.wattageConfig
+
+        var first = "Battery: \(b.percentage)% · \(cfg.formattedWatts(for: b))"
+        if let t = b.temperatureC {
+            first += String(format: " · %.1f°C", t)
+        }
+        let second = String(format: "Health: %.1f%% · %d cycles", b.healthPercent, b.cycleCount)
+        for line in [first, second] {
+            let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+
+        let showWatts = NSMenuItem(title: "Show Live Wattage", action: #selector(toggleShowWattage(_:)), keyEquivalent: "")
+        showWatts.target = self
+        showWatts.state = cfg.showWattageInMenuBar ? .on : .off
+        menu.addItem(showWatts)
+
+        let decimals = NSMenu()
+        for (value, label) in [(0, "0 (12W)"), (1, "1 (12.4W)"), (2, "2 (12.42W)")] {
+            let item = NSMenuItem(title: label, action: #selector(setDecimalPlaces(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = value
+            item.state = cfg.decimalPlaces == value ? .on : .off
+            decimals.addItem(item)
+        }
+        let decimalsItem = NSMenuItem(title: "Decimal Places", action: nil, keyEquivalent: "")
+        decimalsItem.submenu = decimals
+        menu.addItem(decimalsItem)
+
+        let speeds = NSMenu()
+        for (value, label) in [(0.5, "0.5s"), (1.0, "1s"), (3.0, "3s"), (5.0, "5s")] {
+            let item = NSMenuItem(title: label, action: #selector(setUpdateSpeed(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = NSNumber(value: value)
+            item.state = cfg.updateIntervalSeconds == value ? .on : .off
+            speeds.addItem(item)
+        }
+        let speedsItem = NSMenuItem(title: "Update Speed", action: nil, keyEquivalent: "")
+        speedsItem.submenu = speeds
+        menu.addItem(speedsItem)
+
+        let widths = NSMenu()
+        for (fixed, label) in [(false, "Dynamic"), (true, "Fixed")] {
+            let item = NSMenuItem(title: label, action: #selector(setMenuBarWidth(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = fixed ? 1 : 0
+            item.state = cfg.fixedWidth == fixed ? .on : .off
+            widths.addItem(item)
+        }
+        let widthsItem = NSMenuItem(title: "Menu Bar Width", action: nil, keyEquivalent: "")
+        widthsItem.submenu = widths
+        menu.addItem(widthsItem)
+
+        let styles = NSMenu()
+        for theme in MenuBarTheme.allCases {
+            let item = NSMenuItem(title: theme.rawValue, action: #selector(setMenuBarStyle(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = theme.rawValue
+            item.state = coordinator.menuBarTheme == theme ? .on : .off
+            styles.addItem(item)
+        }
+        let stylesItem = NSMenuItem(title: "Menu Bar Style", action: nil, keyEquivalent: "")
+        stylesItem.submenu = styles
+        menu.addItem(stylesItem)
+
+        menu.addItem(.separator())
+
+        let topUp = NSMenuItem(title: "Top Up to 100%", action: #selector(toggleTopUp(_:)), keyEquivalent: "")
+        topUp.target = self
+        topUp.state = coordinator.chargeLimit.config.topUpTo100Active ? .on : .off
+        menu.addItem(topUp)
+
+        coordinator.refreshLaunchAtLoginStatus()
+        let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin(_:)), keyEquivalent: "")
+        login.target = self
+        login.state = coordinator.launchAtLoginEnabled ? .on : .off
+        menu.addItem(login)
+
+        menu.addItem(.separator())
+
+        let open = NSMenuItem(title: "Open ChargeBar", action: #selector(openPopoverFromMenu(_:)), keyEquivalent: "")
+        open.target = self
+        menu.addItem(open)
+
+        let quit = NSMenuItem(title: "Quit ChargeBar", action: #selector(quitFromMenu(_:)), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+
+        return menu
+    }
+
+    @objc private func toggleShowWattage(_ sender: Any?) {
+        coordinator.wattageConfig.showWattageInMenuBar.toggle()
+    }
+
+    @objc private func setDecimalPlaces(_ sender: NSMenuItem) {
+        coordinator.wattageConfig.decimalPlaces = sender.tag
+    }
+
+    @objc private func setUpdateSpeed(_ sender: NSMenuItem) {
+        guard let n = sender.representedObject as? NSNumber else { return }
+        coordinator.wattageConfig.updateIntervalSeconds = n.doubleValue
+    }
+
+    @objc private func setMenuBarWidth(_ sender: NSMenuItem) {
+        coordinator.wattageConfig.fixedWidth = sender.tag == 1
+    }
+
+    @objc private func setMenuBarStyle(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let theme = MenuBarTheme(rawValue: raw) else { return }
+        coordinator.menuBarTheme = theme
+    }
+
+    @objc private func toggleTopUp(_ sender: Any?) {
+        coordinator.chargeLimit.toggleTopUpTo100()
+        coordinator.refreshFull()
+    }
+
+    @objc private func toggleLaunchAtLogin(_ sender: Any?) {
+        coordinator.setLaunchAtLogin(!coordinator.launchAtLoginEnabled)
+    }
+
+    @objc private func openPopoverFromMenu(_ sender: Any?) {
+        guard let button = statusItem.button, !popover.isShown else { return }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    @objc private func quitFromMenu(_ sender: Any?) {
+        NSApplication.shared.terminate(nil)
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        coordinator.popoverDidOpen()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        coordinator.popoverDidClose()
     }
 }
 

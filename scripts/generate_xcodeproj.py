@@ -35,10 +35,12 @@ def main():
         "Sources/ChargeBar/Core/EnergyInsightsMonitor.swift",
         "Sources/ChargeBar/Core/ChargeLimitController.swift",
         "Sources/ChargeBar/Core/AlertEngine.swift",
+        "Sources/ChargeBar/Core/MenuBarWattageConfig.swift",
         "Sources/ChargeBar/UI/MenuBarIconRenderer.swift",
         "Sources/ChargeBar/UI/DynamicIslandAlertWindow.swift",
         "Sources/ChargeBar/UI/DropdownPopoverView.swift",
         "Sources/ChargeBar/UI/AlertsTabView.swift",
+        "Sources/ChargeBar/UI/MenuBarSettingsSection.swift",
         "Sources/ChargeBarHelper/main.swift",
         "Sources/ChargeBarWidgets/ChargeBarWidgets.swift",
     ]
@@ -50,6 +52,7 @@ def main():
         "Resources/ChargeBarWidgets.entitlements",
         "Resources/ChargeBarHelper-Info.plist",
         "Resources/app.chargebar.mac.helper.plist",
+        "Resources/AppIcon.icns",
     ]
 
     frameworks = [
@@ -82,7 +85,12 @@ def main():
     for f in source_files:
         file_refs.append((uid(f"fref:{f}"), os.path.basename(f), f, "sourcecode.swift", '"<group>"'))
     for f in resource_files:
-        ftype = "text.plist.entitlements" if f.endswith(".entitlements") else "text.plist.xml"
+        if f.endswith(".entitlements"):
+            ftype = "text.plist.entitlements"
+        elif f.endswith(".icns"):
+            ftype = "image.icns"
+        else:
+            ftype = "text.plist.xml"
         file_refs.append((uid(f"fref:{f}"), os.path.basename(f), f, ftype, '"<group>"'))
     file_refs.append((uid("fref:Config/Signing.xcconfig"), "Signing.xcconfig", "Config/Signing.xcconfig", "text.xcconfig", '"<group>"'))
     for name, sdk_path in frameworks:
@@ -112,6 +120,7 @@ def main():
     embed_widget_bf = add_bf("embed_widget", prod_widgets, "ChargeBarWidgets.appex", "ATTRIBUTES = (RemoveHeadersOnCopy, ); ")
     embed_helper_bf = add_bf("embed_helper", prod_helper, "app.chargebar.mac.helper")
     copy_plist_bf = add_bf("copy_plist", uid("fref:Resources/app.chargebar.mac.helper.plist"), "app.chargebar.mac.helper.plist")
+    app_icon_bf = add_bf("app_res", uid("fref:Resources/AppIcon.icns"), "AppIcon.icns")
 
     # IDs
     proj_id = uid("project:ChargeBar")
@@ -130,6 +139,7 @@ def main():
     p_app_embed_ext = uid("phase:app:embed_ext")
     p_app_embed_helper = uid("phase:app:embed_helper")
     p_app_copy_plist = uid("phase:app:copy_plist")
+    p_app_resources = uid("phase:app:resources")
 
     p_widgets_src = uid("phase:widgets:src")
     p_widgets_fw = uid("phase:widgets:fw")
@@ -277,6 +287,18 @@ def main():
 \t\t}};""")
     pbx.append("/* End PBXCopyFilesBuildPhase section */")
 
+    # PBXResourcesBuildPhase
+    pbx.append("/* Begin PBXResourcesBuildPhase section */")
+    pbx.append(f"""\t\t{p_app_resources} /* Resources */ = {{
+\t\t\tisa = PBXResourcesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+\t\t\t\t{app_icon_bf} /* AppIcon.icns */,
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};""")
+    pbx.append("/* End PBXResourcesBuildPhase section */")
+
     # PBXFileReference
     pbx.append("/* Begin PBXFileReference section */")
     for fid, name, path, ftype, tree in file_refs:
@@ -319,6 +341,7 @@ def main():
 \t\t\tbuildPhases = (
 \t\t\t\t{p_app_src},
 \t\t\t\t{p_app_fw},
+\t\t\t\t{p_app_resources},
 \t\t\t\t{p_app_embed_ext},
 \t\t\t\t{p_app_embed_helper},
 \t\t\t\t{p_app_copy_plist},

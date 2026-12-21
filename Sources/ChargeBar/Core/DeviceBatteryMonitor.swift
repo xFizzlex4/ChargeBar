@@ -9,7 +9,9 @@ public struct DeviceScanResult: Sendable {
 public final class DeviceBatteryMonitor: @unchecked Sendable {
     public init() {}
 
-    public func scanDevices(macBattery: BatterySnapshot) async -> DeviceScanResult {
+    /// - Parameter includeDetailedScans: when false, skips `system_profiler SPBluetoothDataType`
+    ///   and the libimobiledevice tools, leaving only `pmset -g accps` and in-process IOHID reads.
+    public func scanDevices(macBattery: BatterySnapshot, includeDetailedScans: Bool = true) async -> DeviceScanResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 var byName: [String: DeviceBattery] = [:]
@@ -33,7 +35,7 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                 }
 
                 // 3. Parse system_profiler SPBluetoothDataType -json (gets per-bud AirPods L/R/Case)
-                let btDevices = self.parseBluetoothProfiler()
+                let btDevices = includeDetailedScans ? self.parseBluetoothProfiler() : []
                 for bt in btDevices {
                     // Merge with any matching accps device by normalized name
                     let normBT = self.normalizeName(bt.name)
@@ -75,7 +77,9 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                 }
 
                 // 5. Wired iOS devices via libimobiledevice (if installed)
-                let (wiredDevices, wiredStatus) = self.scanWirediOSDevices()
+                let (wiredDevices, wiredStatus) = includeDetailedScans
+                    ? self.scanWirediOSDevices()
+                    : ([], "Plug in over USB and open this tab to read wired iPhone or iPad health")
                 for w in wiredDevices {
                     byName[w.id] = w
                 }

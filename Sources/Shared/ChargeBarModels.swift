@@ -445,6 +445,10 @@ public enum MenuBarTheme: String, Codable, CaseIterable, Sendable {
     case minimal = "Minimal"
     case classic = "Classic"
     case ring = "Ring"
+    case nineVolt = "9V"
+    case arcGauge = "Arc Gauge"
+    case segmentedBar = "Segments"
+    case compactText = "Compact"
 }
 
 // MARK: - Shared Widget Payload

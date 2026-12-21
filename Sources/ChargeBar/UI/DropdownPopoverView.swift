@@ -24,6 +24,8 @@ public struct DropdownPopoverView: View {
     @Bindable var coordinator: AppCoordinator
     @State private var selectedTab: PopoverTab = .battery
     @State private var energyTimeframe: EnergyTimeframe = .hours24
+    @State private var showMenuBarSettings = false
+    @State private var hoveredTab: PopoverTab?
 
     public init(coordinator: AppCoordinator, initialTab: PopoverTab = .battery) {
         self.coordinator = coordinator
@@ -33,6 +35,13 @@ public struct DropdownPopoverView: View {
     public var body: some View {
         VStack(spacing: 0) {
             headerBar
+            if showMenuBarSettings {
+                Divider()
+                MenuBarSettingsSection(coordinator: coordinator)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .transition(.opacity)
+            }
             Divider()
             tabBar
             Divider()
@@ -60,6 +69,12 @@ public struct DropdownPopoverView: View {
         }
         .frame(width: 390, height: 570)
         .background(.regularMaterial)
+        .onAppear {
+            coordinator.setVisibleTab(isEnergy: selectedTab == .energy, isDevices: selectedTab == .devices)
+        }
+        .onChange(of: selectedTab) { _, tab in
+            coordinator.setVisibleTab(isEnergy: tab == .energy, isDevices: tab == .devices)
+        }
     }
 
     // MARK: - Header & Tabs
@@ -79,6 +94,27 @@ public struct DropdownPopoverView: View {
                 }
             }
             Spacer()
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { showMenuBarSettings.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 9, weight: .bold))
+                    Text(coordinator.wattageConfig.formattedWatts(for: coordinator.battery))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .monospacedDigit()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                        .rotationEffect(.degrees(showMenuBarSettings ? 180 : 0))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(showMenuBarSettings ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.07), in: Capsule())
+                .contentShape(Capsule())
+                .foregroundStyle(showMenuBarSettings ? Color.accentColor : Color.primary)
+            }
+            .buttonStyle(.plain)
+            .help("Menu Bar wattage and Launch at Login settings")
             Text("\(coordinator.battery.percentage)%")
                 .font(.system(size: 20, weight: .bold, design: .rounded))
                 .monospacedDigit()
@@ -100,16 +136,29 @@ public struct DropdownPopoverView: View {
                         Text(tab.rawValue)
                             .font(.system(size: 10, weight: .medium))
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(selectedTab == tab ? Color.accentColor.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .background(tabBackground(tab), in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
                     .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+                    .onHover { hovering in
+                        if hovering {
+                            hoveredTab = tab
+                        } else if hoveredTab == tab {
+                            hoveredTab = nil
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
+    }
+
+    private func tabBackground(_ tab: PopoverTab) -> Color {
+        if selectedTab == tab { return Color.accentColor.opacity(0.18) }
+        if hoveredTab == tab { return Color.primary.opacity(0.11) }
+        return Color.primary.opacity(0.05)
     }
 
     private var footerBar: some View {

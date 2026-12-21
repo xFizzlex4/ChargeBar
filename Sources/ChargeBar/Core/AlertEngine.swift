@@ -31,6 +31,14 @@ public final class AlertEngine {
     private var previousBattery: BatterySnapshot?
     private var previousDevices: [String: DeviceBattery] = [:]
     private var firedRuleIDs: Set<UUID> = []
+    /// Rules already satisfied when ChargeBar launched, so they stay quiet until re-armed.
+    private var hasEvaluatedOnce = false
+    /// Minimum change required before a fired alert can arm again.
+    private static let rearmHysteresisPercent = 5
+    /// A charger drop must last this long to count as a real unplug, so brief telemetry blips do not re-arm.
+    private static let unplugConfirmSeconds: TimeInterval = 15
+    private var unpluggedSince: Date?
+    private var confirmedUnplugPending = false
     private var firedThermalAlert = false
     private var firedHighChargeAlert = false
     private var firedDeviceLow: Set<String> = []
@@ -121,6 +129,27 @@ public final class AlertEngine {
             previousDevices = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
         }
 
+        let isFirstReading = !hasEvaluatedOnce
+        hasEvaluatedOnce = true
+        let now = Date()
+        if battery.isPluggedIn {
+            unpluggedSince = nil
+        } else if unpluggedSince == nil {
+            unpluggedSince = now
+        }
+        if let since = unpluggedSince, now.timeIntervalSince(since) >= Self.unplugConfirmSeconds {
+            confirmedUnplugPending = true
+        }
+        let chargerDisconnected = confirmedUnplugPending && battery.isPluggedIn
+        if chargerDisconnected {
+            confirmedUnplugPending = false
+            // New plug-in session: high-charge alerts may fire again when the threshold is crossed.
+            for rule in profile.rules where rule.direction == .risingAbove {
+                firedRuleIDs.remove(rule.id)
+            }
+            firedHighChargeAlert = false
+        }
+
         // 1. Custom percentage rules
         for rule in profile.rules where rule.isEnabled {
             switch rule.direction {
@@ -141,13 +170,17 @@ public final class AlertEngine {
                             persistent: rule.persistent
                         ))
                     }
-                } else if battery.percentage > rule.thresholdPercent + 2 || battery.isCharging {
+                } else if battery.percentage >= rule.thresholdPercent + Self.rearmHysteresisPercent {
+                    // Re-arm only after a real recovery of at least 5%.
                     firedRuleIDs.remove(rule.id)
                 }
 
             case .risingAbove:
                 if battery.isPluggedIn && battery.percentage >= rule.thresholdPercent {
-                    if !firedRuleIDs.contains(rule.id) {
+                    if isFirstReading {
+                        // Launched while already at or above the threshold: treat as already alerted.
+                        firedRuleIDs.insert(rule.id)
+                    } else if !firedRuleIDs.contains(rule.id) {
                         firedRuleIDs.insert(rule.id)
                         playSound(named: rule.soundName)
                         onPresentAlert?(ActiveAlertPayload(
@@ -162,7 +195,9 @@ public final class AlertEngine {
                             persistent: rule.persistent
                         ))
                     }
-                } else if battery.percentage < rule.thresholdPercent - 2 || !battery.isPluggedIn {
+                } else if chargerDisconnected
+                            || (battery.isPluggedIn && battery.percentage <= rule.thresholdPercent - Self.rearmHysteresisPercent) {
+                    // Stays latched while plugged in unless the charge drops a full 5%.
                     firedRuleIDs.remove(rule.id)
                 }
             }
@@ -201,7 +236,9 @@ public final class AlertEngine {
         }
 
         if lc.notifyOnHighCharge && battery.isPluggedIn && battery.percentage >= lc.highChargeThreshold {
-            if !firedHighChargeAlert {
+            if isFirstReading {
+                firedHighChargeAlert = true
+            } else if !firedHighChargeAlert {
                 firedHighChargeAlert = true
                 playSound(named: lc.highChargeSound)
                 onPresentAlert?(ActiveAlertPayload(
@@ -216,7 +253,8 @@ public final class AlertEngine {
                     persistent: false
                 ))
             }
-        } else if !battery.isPluggedIn || battery.percentage < lc.highChargeThreshold - 3 {
+        } else if chargerDisconnected
+                    || (battery.isPluggedIn && battery.percentage <= lc.highChargeThreshold - Self.rearmHysteresisPercent) {
             firedHighChargeAlert = false
         }
 

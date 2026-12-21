@@ -4,6 +4,10 @@ Native macOS menu bar battery monitor, custom alert pills, hardware charge limit
 
 Everything runs locally with no cloud services, no accounts, and no telemetry.
 
+<p align="center">
+  <img src="docs/AppIcon.png" alt="ChargeBar app icon" width="160" />
+</p>
+
 ![ChargeBar Dynamic Island Alerts](docs/screenshots/dynamic-island-alert.png)
 
 ## Screenshots
@@ -21,8 +25,28 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 
 ## Features
 
+**App Icon**
+* A photorealistic 9V battery drawn flat, showing the top snap terminals and the front face with an engraved ChargeBar label, set in the standard macOS rounded icon shape.
+
+**Live Wattage in the Menu Bar**
+* Shows the Mac's current power draw in watts right next to the battery icon, read from the SMC `PSTR` sensor that updates continuously.
+* Decimal places: whole watts (`12W`), one decimal (`12.4W`), or two decimals (`12.42W`).
+* Update speed: every 0.5, 1, 3, or 5 seconds. This sets how often ChargeBar reads live wattage and battery percentage.
+* Width: Dynamic grows and shrinks with the number, Fixed keeps a steady width with tabular digits so neighboring menu bar icons do not shift.
+* Turn the readout off entirely if you only want the battery icon.
+* A wattage pill in the popover header opens these settings in one click, and they are also in the Alerts tab.
+
+**Right-Click Menu**
+* Right-click or Control-click the menu bar icon for a compact native menu with a live battery, wattage, temperature, health, and cycle count summary.
+* The same menu toggles live wattage, decimal places, update speed, width, menu bar style, Top Up to 100%, and Launch at Login, and has Open ChargeBar and Quit ChargeBar.
+* Left-click still opens the full popover.
+
+**Launch at Login**
+* Optional toggle that registers ChargeBar as a login item with `SMAppService.mainApp`.
+
 **Menu Bar Icon**
-* Compact iPhone-style battery outline with percentage inside, plus Minimal, Classic, and Ring themes.
+* Eight styles: iPhone Pill, Minimal, Classic, Ring, 9V, Arc Gauge, Segments, and Compact.
+* Compact iPhone-style battery outline with percentage inside is the default.
 * Color coding that shifts from green to yellow to red as charge drops.
 * Clicking the icon opens a single dropdown popover with all five tabs.
 
@@ -53,6 +77,12 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 
 **Widgets**
 * WidgetKit extension (`ChargeBarWidgets`) for macOS Desktop and Notification Center in Small, Medium, Large, and Extra Large sizes with ring, list, and bar layouts.
+
+## Resource Use
+
+Measured on a MacBook Pro with Apple M5 Pro running macOS 27.3, with the live wattage readout on at a 1 second refresh and the popover closed. Over a 30 second idle window ChargeBar averaged about 1.4% CPU by process CPU time, and `top` reported about 23 MB of memory for the process. Your numbers will vary with refresh speed, hardware, and what else is running.
+
+To keep background work low, the fast timer only reads wattage and battery percentage in process through IOKit and the SMC, and the menu bar icon is redrawn only when what it shows changes. Bluetooth details from `system_profiler` are only gathered when you open the popover, background device checks use a lightweight `pmset -g accps` poll once a minute, per-app energy sampling runs about every 20 seconds in the background, and widgets reload only when the battery percentage changes or every 5 minutes.
 
 ## Download
 
