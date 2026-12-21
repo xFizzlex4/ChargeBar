@@ -78,19 +78,31 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 **Widgets**
 * WidgetKit extension (`ChargeBarWidgets`) for macOS Desktop and Notification Center in Small, Medium, Large, and Extra Large sizes with ring, list, and bar layouts.
 
-## Resource Use
+## Resource Use and Comparison with WattSec and Juicy
 
-Measured side by side on a MacBook Pro with Apple M5 Pro running macOS 27.3, with both apps running at a 1 second refresh rate and their popovers closed over a 60.5 second steady-state window (after warmup), using `proc_pid_rusage` deltas and `top -l 3 -s 30`:
+![ChargeBar vs WattSec vs Juicy power benchmark](docs/benchmarks/chargebar-power-benchmark.png)
 
-| Metric (60.5s idle, 1s refresh) | ChargeBar | WattSec |
-|---|---|---|
-| Process CPU (`proc_pid_rusage`) | 0.114% (69.2 ms) | 1.392% (842.0 ms) |
-| `top` CPU% (30s intervals) | 0.1% / 0.1% | 1.3% / 1.4% |
-| Idle wakeups (60s delta) | +1 | +4 |
-| Interrupt wakeups (60s delta) | +67 | +675 |
-| Physical memory / RSS | 16.8 MB / 35.5 MB | 20.8 MB / 63.2 MB |
-| Measured energy (`proc_pid_rusage`) | 2.42 mJ | 13.21 mJ |
-| `top` Power score | 0.1 | 1.35 |
+ChargeBar, WattSec, and Battery Alerts & Health: Juicy (version 1.6.4) were measured at the same time on a MacBook Pro with Apple M5 Pro running macOS 27.3. All three apps ran together over one 60.0 second steady-state window after warmup, with every popover and panel closed, and the Mac on battery at about 80% charge. The numbers come from `proc_pid_rusage` deltas and `top -l 3 -s 30`.
+
+| Metric (60.0s idle, all three running at once) | ChargeBar | WattSec | Juicy (free tier) |
+|---|---|---|---|
+| Process CPU (`proc_pid_rusage`) | 0.184% (110.3 ms) | 1.611% (966.9 ms) | 0.111% (66.4 ms) |
+| `top` CPU% (30s intervals) | 0.2% / 0.1% | 1.6% / 1.6% | 0.1% / 0.0% |
+| Measured energy (`proc_pid_rusage`) | 2.09 mJ | 9.30 mJ | 0.75 mJ |
+| `top` Power score (30s intervals) | 0.2 / 0.1 | 1.6 / 1.6 | 0.1 / 0.0 |
+| Idle wakeups (60s delta) | +0 | +6 | +1 |
+| Interrupt wakeups (60s delta) | +65 | +638 | +59 |
+| Memory footprint / RSS | 61.3 MB / 91.9 MB | 20.7 MB / 63.8 MB | 43.1 MB / 105.8 MB |
+
+What each app was doing during the test:
+
+* ChargeBar ran as the full app with live menu bar wattage updating every 1 second, one decimal place, and fixed width.
+* WattSec ran with its live wattage readout at a 1 second refresh.
+* Juicy ran on its free tier without the paid Pro upgrade. Juicy uses adaptive polling, which the app describes as 30 seconds at normal battery levels and 5 seconds below 15%, and it only switches to a 1 second live wattage refresh while its panel is open and the pointer hovers over the power card. Its widget extension was not running.
+
+ChargeBar used about 8.8 times less CPU and 4.5 times less energy than WattSec while both showed live wattage every second. Juicy on its free tier came in slightly lower than ChargeBar on CPU, energy, and interrupt wakeups, and ChargeBar had the fewest idle wakeups of the three. That gap lines up with how often each app updates: ChargeBar refreshed live wattage every second, while Juicy's adaptive polling runs much less often with its panel closed. A second 60 second run gave the same order, with ChargeBar at 0.257% CPU, Juicy at 0.222%, and WattSec at 1.577%.
+
+ChargeBar also used more memory in this run than in the earlier two app measurement, 61.3 MB of footprint compared with 16.8 MB, because it had been running for about an hour and a half by then, and its peak footprint of 182 MB shows the popover had been opened at some point.
 
 Your numbers will vary with refresh speed, hardware, and what else is running.
 
