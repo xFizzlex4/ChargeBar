@@ -155,7 +155,43 @@ public final class ReadOnlySMCReader {
         var dataSize: UInt32
         var dataType: UInt32
     }
-    private var keyInfoCache: [String: CachedKeyInfo] = [:]
+    private static let fltTypeCode: UInt32 = 0x666C7420 // "flt "
+    private static let pstrKeyCode: UInt32 = 0x50535452 // "PSTR"
+    private var keyInfoCache: [UInt32: CachedKeyInfo] = [:]
+    private var cachedPSTRInfo: CachedKeyInfo?
+
+    /// Ultra-fast zero-allocation read of SMC "PSTR" (system total power in watts).
+    public func readPSTRWatts() -> Double? {
+        guard connection != 0 else { return nil }
+        let info: CachedKeyInfo
+        if let cached = cachedPSTRInfo {
+            info = cached
+        } else {
+            var infoInput = SMCKeyData()
+            infoInput.key = Self.pstrKeyCode
+            infoInput.data8 = Self.kSMCCmdReadKeyInfo
+            let (kr, infoOut) = callSMC(&infoInput)
+            guard kr == kIOReturnSuccess, infoOut.result == 0, infoOut.keyInfo.dataSize >= 4,
+                  infoOut.keyInfo.dataType == Self.fltTypeCode else { return nil }
+            info = CachedKeyInfo(dataSize: infoOut.keyInfo.dataSize, dataType: infoOut.keyInfo.dataType)
+            cachedPSTRInfo = info
+        }
+
+        var readInput = SMCKeyData()
+        readInput.key = Self.pstrKeyCode
+        readInput.keyInfo.dataSize = info.dataSize
+        readInput.data8 = Self.kSMCCmdReadBytes
+        let (kr2, readOut) = callSMC(&readInput)
+        guard kr2 == kIOReturnSuccess, readOut.result == 0 else { return nil }
+
+        let bits = UInt32(readOut.bytes.0)
+            | (UInt32(readOut.bytes.1) << 8)
+            | (UInt32(readOut.bytes.2) << 16)
+            | (UInt32(readOut.bytes.3) << 24)
+        let value = Double(Float(bitPattern: bits))
+        guard value.isFinite, value > 0, value < 1000 else { return nil }
+        return value
+    }
 
     /// Reads a 4-byte "flt " SMC key (for example PSTR, system total power in watts).
     /// Key info is cached so each read costs a single SMC call after the first.
@@ -164,7 +200,7 @@ public final class ReadOnlySMCReader {
         let code = fourCharCode(key)
 
         let info: CachedKeyInfo
-        if let cached = keyInfoCache[key] {
+        if let cached = keyInfoCache[code] {
             info = cached
         } else {
             var infoInput = SMCKeyData()
@@ -173,9 +209,9 @@ public final class ReadOnlySMCReader {
             let (kr, infoOut) = callSMC(&infoInput)
             guard kr == kIOReturnSuccess, infoOut.result == 0, infoOut.keyInfo.dataSize > 0 else { return nil }
             info = CachedKeyInfo(dataSize: infoOut.keyInfo.dataSize, dataType: infoOut.keyInfo.dataType)
-            keyInfoCache[key] = info
+            keyInfoCache[code] = info
         }
-        guard info.dataType == fourCharCode("flt "), info.dataSize >= 4 else { return nil }
+        guard info.dataType == Self.fltTypeCode, info.dataSize >= 4 else { return nil }
 
         var readInput = SMCKeyData()
         readInput.key = code
@@ -184,11 +220,10 @@ public final class ReadOnlySMCReader {
         let (kr2, readOut) = callSMC(&readInput)
         guard kr2 == kIOReturnSuccess, readOut.result == 0 else { return nil }
 
-        let bytes = withUnsafeBytes(of: readOut.bytes) { Array($0) }
-        let bits = UInt32(bytes[0])
-            | (UInt32(bytes[1]) << 8)
-            | (UInt32(bytes[2]) << 16)
-            | (UInt32(bytes[3]) << 24)
+        let bits = UInt32(readOut.bytes.0)
+            | (UInt32(readOut.bytes.1) << 8)
+            | (UInt32(readOut.bytes.2) << 16)
+            | (UInt32(readOut.bytes.3) << 24)
         let value = Double(Float(bitPattern: bits))
         guard value.isFinite, value >= 0, value < 1000 else { return nil }
         return value
@@ -218,12 +253,50 @@ public final class IOKitBatteryReader {
     private let smcReader = ReadOnlySMCReader()
     /// AppleSmartBattery registry entry, looked up once and reused for every read.
     private var batteryService: io_service_t = 0
+    private var powerSourceRunLoopSource: CFRunLoopSource?
+    private var powerSourceCallbackBox: Unmanaged<AnyObject>?
+
+    private final class CallbackBox {
+        let handler: () -> Void
+        init(_ handler: @escaping () -> Void) { self.handler = handler }
+    }
 
     public init() {}
 
     deinit {
+        stopPowerSourceNotifications()
         if batteryService != 0 {
             IOObjectRelease(batteryService)
+        }
+    }
+
+    /// Subscribes to macOS IOPS power-source change notifications on the main run loop
+    /// so battery percentage, charging, and plug-in transitions update immediately without polling.
+    public func startPowerSourceNotifications(onChange: @escaping () -> Void) {
+        stopPowerSourceNotifications()
+        let box = Unmanaged<AnyObject>.passRetained(CallbackBox(onChange))
+        let callback: IOPowerSourceCallbackType = { context in
+            guard let context else { return }
+            let wrapper = Unmanaged<AnyObject>.fromOpaque(context).takeUnretainedValue() as? CallbackBox
+            wrapper?.handler()
+        }
+        if let source = IOPSNotificationCreateRunLoopSource(callback, box.toOpaque())?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            powerSourceRunLoopSource = source
+            powerSourceCallbackBox = box
+        } else {
+            box.release()
+        }
+    }
+
+    public func stopPowerSourceNotifications() {
+        if let source = powerSourceRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            powerSourceRunLoopSource = nil
+        }
+        if let box = powerSourceCallbackBox {
+            box.release()
+            powerSourceCallbackBox = nil
         }
     }
 
@@ -234,11 +307,10 @@ public final class IOKitBatteryReader {
         return batteryService
     }
 
-    /// Live system power draw from the SMC PSTR key, the same source WattSec uses.
+    /// Live system power draw from the SMC PSTR key.
     /// PSTR updates continuously, while PowerTelemetryData SystemLoad only refreshes every so often.
     public func readSystemPowerWatts() -> Double? {
-        guard let w = smcReader.readFloatKey("PSTR"), w > 0 else { return nil }
-        return w
+        smcReader.readPSTRWatts()
     }
 
     private func registryProperties(_ service: io_service_t) -> [String: Any]? {
@@ -318,17 +390,17 @@ public final class IOKitBatteryReader {
     }
 
     public func readSnapshot() -> BatterySnapshot {
-        let service = batteryRegistryEntry()
-        guard service != 0, var props = registryProperties(service) else {
-            return .placeholder
+        var service = batteryRegistryEntry()
+        guard service != 0 else { return .placeholder }
+        var maybeProps = registryProperties(service)
+        if maybeProps == nil {
+            IOObjectRelease(service)
+            batteryService = 0
+            service = batteryRegistryEntry()
+            guard service != 0 else { return .placeholder }
+            maybeProps = registryProperties(service)
         }
-        if props.isEmpty {
-            props = registryProperties(service) ?? [:]
-        }
-
-        var propsRef: Unmanaged<CFMutableDictionary>?
-        let kr = IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0)
-        guard kr == kIOReturnSuccess, let props = propsRef?.takeRetainedValue() as? [String: Any] else {
+        guard let props = maybeProps else {
             return .placeholder
         }
 

@@ -3,6 +3,34 @@ import AppKit
 public final class MenuBarIconRenderer {
     public init() {}
 
+    public static func iconSize(for theme: MenuBarTheme) -> NSSize {
+        switch theme {
+        case .iPhonePill: return NSSize(width: 34, height: 18)
+        case .classic:    return NSSize(width: 44, height: 18)
+        case .minimal:    return NSSize(width: 30, height: 18)
+        case .ring:       return NSSize(width: 24, height: 18)
+        case .nineVolt:   return NSSize(width: 26, height: 18)
+        case .arcGauge:   return NSSize(width: 26, height: 18)
+        case .segmentedBar: return NSSize(width: 32, height: 18)
+        case .compactText: return NSSize(width: 32, height: 18)
+        }
+    }
+
+    public func renderIconOnly(
+        snapshot: BatterySnapshot,
+        theme: MenuBarTheme,
+        chargeLimitActive: Bool,
+        isDarkMenuBar: Bool
+    ) -> NSImage {
+        renderIcon(
+            snapshot: snapshot,
+            theme: theme,
+            chargeLimitActive: chargeLimitActive,
+            isDarkMenuBar: isDarkMenuBar,
+            size: Self.iconSize(for: theme)
+        )
+    }
+
     public func render(
         snapshot: BatterySnapshot,
         theme: MenuBarTheme,
@@ -10,17 +38,7 @@ public final class MenuBarIconRenderer {
         isDarkMenuBar: Bool,
         wattageConfig: MenuBarWattageConfig = MenuBarWattageConfig(showWattageInMenuBar: false, decimalPlaces: 1, updateIntervalSeconds: 3, fixedWidth: false)
     ) -> NSImage {
-        let size: NSSize
-        switch theme {
-        case .iPhonePill: size = NSSize(width: 34, height: 18)
-        case .classic:    size = NSSize(width: 44, height: 18)
-        case .minimal:    size = NSSize(width: 30, height: 18)
-        case .ring:       size = NSSize(width: 24, height: 18)
-        case .nineVolt:   size = NSSize(width: 26, height: 18)
-        case .arcGauge:   size = NSSize(width: 26, height: 18)
-        case .segmentedBar: size = NSSize(width: 32, height: 18)
-        case .compactText: size = NSSize(width: 32, height: 18)
-        }
+        let size = Self.iconSize(for: theme)
 
         guard wattageConfig.showWattageInMenuBar else {
             return renderIcon(snapshot: snapshot, theme: theme, chargeLimitActive: chargeLimitActive, isDarkMenuBar: isDarkMenuBar, size: size)

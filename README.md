@@ -80,9 +80,21 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 
 ## Resource Use
 
-Measured on a MacBook Pro with Apple M5 Pro running macOS 27.3, with the live wattage readout on at a 1 second refresh and the popover closed. Over a 30 second idle window ChargeBar averaged about 1.4% CPU by process CPU time, and `top` reported about 23 MB of memory for the process. Your numbers will vary with refresh speed, hardware, and what else is running.
+Measured side by side on a MacBook Pro with Apple M5 Pro running macOS 27.3, with both apps running at a 1 second refresh rate and their popovers closed over a 60.5 second steady-state window (after warmup), using `proc_pid_rusage` deltas and `top -l 3 -s 30`:
 
-To keep background work low, the fast timer only reads wattage and battery percentage in process through IOKit and the SMC, and the menu bar icon is redrawn only when what it shows changes. Bluetooth details from `system_profiler` are only gathered when you open the popover, background device checks use a lightweight `pmset -g accps` poll once a minute, per-app energy sampling runs about every 20 seconds in the background, and widgets reload only when the battery percentage changes or every 5 minutes.
+| Metric (60.5s idle, 1s refresh) | ChargeBar | WattSec |
+|---|---|---|
+| Process CPU (`proc_pid_rusage`) | 0.114% (69.2 ms) | 1.392% (842.0 ms) |
+| `top` CPU% (30s intervals) | 0.1% / 0.1% | 1.3% / 1.4% |
+| Idle wakeups (60s delta) | +1 | +4 |
+| Interrupt wakeups (60s delta) | +67 | +675 |
+| Physical memory / RSS | 16.8 MB / 35.5 MB | 20.8 MB / 63.2 MB |
+| Measured energy (`proc_pid_rusage`) | 2.42 mJ | 13.21 mJ |
+| `top` Power score | 0.1 | 1.35 |
+
+Your numbers will vary with refresh speed, hardware, and what else is running.
+
+To keep idle draw this low, ChargeBar splits menu bar rendering into a cached Core Animation icon layer and a `CATextLayer` for the live wattage text, avoiding full AppKit button redraws and status item replicant snapshots on every tick. Ordinary 1 second ticks run a single zero-allocation 80-byte SMC `PSTR` read on a single coalesced `RunLoop.main` timer with timer tolerance, while battery percentage, charging, and charger plug-in changes are driven by macOS `IOPSNotificationCreateRunLoopSource` events instead of polling. Background device checks and per-app energy history run every 5 minutes while the popover is closed, detailed Bluetooth scans only run when you open the popover, and widgets reload only when the battery percentage changes or every 5 minutes.
 
 ## Download
 

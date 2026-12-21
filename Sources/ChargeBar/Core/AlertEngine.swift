@@ -185,7 +185,7 @@ public final class AlertEngine {
                         playSound(named: rule.soundName)
                         onPresentAlert?(ActiveAlertPayload(
                             title: rule.name,
-                            subtitle: rule.customMessage ?? "Battery reached \(battery.percentage)% — safe to unplug",
+                            subtitle: rule.customMessage ?? "Battery reached \(battery.percentage)% and safe to unplug",
                             badgeText: "\(battery.percentage)%",
                             sfSymbol: "bolt.batteryblock.fill",
                             colorHex: rule.colorHex,
@@ -265,7 +265,7 @@ public final class AlertEngine {
                     playSound(named: "Basso")
                     onPresentAlert?(ActiveAlertPayload(
                         title: "Battery Running Hot",
-                        subtitle: String(format: "%.1f°C — consider reducing load or unplugging", temp),
+                        subtitle: String(format: "%.1f°C (consider reducing load or unplugging)", temp),
                         badgeText: String(format: "%.0f°C", temp),
                         sfSymbol: "thermometer.sun.fill",
                         colorHex: "#FF453A",

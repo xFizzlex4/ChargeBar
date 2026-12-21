@@ -399,7 +399,7 @@ public struct DropdownPopoverView: View {
 
                 if cl.config.sailingEnabled {
                     HStack {
-                        Text("Drift Band: \(cl.config.sailingFloorPercent)% – \(cl.config.limitPercent)%")
+                        Text("Drift Band: \(cl.config.sailingFloorPercent)% to \(cl.config.limitPercent)%")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         Spacer()

@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 private struct DiagnosticsReport: Codable {
@@ -16,7 +17,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var popover: NSPopover!
     private let coordinator = AppCoordinator()
     private let iconRenderer = MenuBarIconRenderer()
-    private var lastRenderSignature: String?
+    private let wattageFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+
+    // Direct Core Animation sublayers avoid AppKit NSButtonCell redraws and
+    // redundant NSStatusItem replicant snapshot captures on 1s wattage ticks.
+    private let iconLayer = CALayer()
+    private let wattageLayer = CATextLayer()
+    private var lastIconSignature: String?
+    private var lastWattsTitle: String?
+    private var lastLayoutSignature: String?
+    private var lastStatusLength: CGFloat = -1
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -24,6 +34,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.action = #selector(statusItemClicked(_:))
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.wantsLayer = true
+            button.title = ""
+            button.image = nil
+
+            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+            let noActions: [String: CAAction] = [
+                "contents": NSNull(),
+                "string": NSNull(),
+                "bounds": NSNull(),
+                "position": NSNull(),
+                "frame": NSNull(),
+                "foregroundColor": NSNull(),
+                "hidden": NSNull()
+            ]
+            iconLayer.contentsScale = scale
+            iconLayer.contentsGravity = .resizeAspect
+            iconLayer.actions = noActions
+
+            wattageLayer.contentsScale = scale
+            wattageLayer.font = wattageFont
+            wattageLayer.fontSize = 12
+            wattageLayer.truncationMode = .none
+            wattageLayer.isWrapped = false
+            wattageLayer.actions = noActions
+
+            button.layer?.addSublayer(iconLayer)
+            button.layer?.addSublayer(wattageLayer)
         }
 
         popover = NSPopover()
@@ -52,21 +89,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         )
         let cfg = coordinator.wattageConfig
         let b = coordinator.latestBattery
+        let theme = coordinator.menuBarTheme
         let wattsText = cfg.showWattageInMenuBar ? cfg.formattedWatts(for: b) : ""
-        let signature = "\(b.percentage)|\(b.isCharging)|\(limitActive)|\(coordinator.menuBarTheme.rawValue)|\(isDark)|\(wattsText)|\(cfg.fixedWidth)|\(cfg.decimalPlaces)"
-        guard signature != lastRenderSignature else { return }
-        lastRenderSignature = signature
 
-        let img = iconRenderer.render(
-            snapshot: b,
-            theme: coordinator.menuBarTheme,
-            chargeLimitActive: limitActive,
-            isDarkMenuBar: isDark,
-            wattageConfig: cfg
-        )
-        button.image = img
-        let watts = coordinator.wattageConfig.formattedWatts(for: coordinator.latestBattery)
-        button.toolTip = "ChargeBar • \(coordinator.latestBattery.percentage)% (\(coordinator.latestBattery.conditionLabel)) • \(watts)"
+        let iconSize = MenuBarIconRenderer.iconSize(for: theme)
+        let padX: CGFloat = 5
+        let gap: CGFloat = 4
+        let barH: CGFloat = max(22, button.bounds.height)
+
+        let textWidth: CGFloat
+        if cfg.showWattageInMenuBar {
+            if cfg.fixedWidth {
+                textWidth = ceil((cfg.fixedWidthTemplate as NSString).size(withAttributes: [.font: wattageFont]).width)
+            } else {
+                textWidth = ceil((wattsText as NSString).size(withAttributes: [.font: wattageFont]).width)
+            }
+        } else {
+            textWidth = 0
+        }
+
+        let totalWidth = cfg.showWattageInMenuBar
+            ? ceil(padX + iconSize.width + gap + textWidth + padX)
+            : ceil(padX + iconSize.width + padX)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        // 1. Update status item width & layer frames ONLY when layout dimensions change.
+        let layoutSig = "\(theme.rawValue)|\(cfg.showWattageInMenuBar)|\(cfg.fixedWidth)|\(totalWidth)|\(isDark)"
+        if layoutSig != lastLayoutSignature {
+            lastLayoutSignature = layoutSig
+            if totalWidth != lastStatusLength {
+                lastStatusLength = totalWidth
+                statusItem.length = totalWidth
+            }
+            let iconY = floor((barH - iconSize.height) / 2.0)
+            iconLayer.frame = CGRect(x: padX, y: iconY, width: iconSize.width, height: iconSize.height)
+            wattageLayer.isHidden = !cfg.showWattageInMenuBar
+            wattageLayer.alignmentMode = cfg.fixedWidth ? .right : .left
+            wattageLayer.foregroundColor = (isDark ? NSColor.white : NSColor.black).cgColor
+            let textH: CGFloat = 15
+            let textY = floor((barH - textH) / 2.0) + 1
+            wattageLayer.frame = CGRect(x: padX + iconSize.width + gap, y: textY, width: textWidth, height: textH)
+        }
+
+        // 2. Re-render the cached battery icon and tooltip ONLY when battery state, theme, or appearance changes.
+        let iconSig = "\(b.percentage)|\(b.isCharging)|\(limitActive)|\(theme.rawValue)|\(isDark)"
+        if iconSig != lastIconSignature {
+            lastIconSignature = iconSig
+            let img = iconRenderer.renderIconOnly(
+                snapshot: b,
+                theme: theme,
+                chargeLimitActive: limitActive,
+                isDarkMenuBar: isDark
+            )
+            var rect = NSRect(origin: .zero, size: iconSize)
+            iconLayer.contents = img.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+            button.toolTip = "ChargeBar • \(b.percentage)% (\(b.conditionLabel))"
+        }
+
+        // 3. Update CATextLayer string ONLY when the formatted wattage text changes.
+        if wattsText != lastWattsTitle {
+            lastWattsTitle = wattsText
+            wattageLayer.string = wattsText
+        }
+
+        CATransaction.commit()
     }
 
     @objc private func statusItemClicked(_ sender: Any?) {
