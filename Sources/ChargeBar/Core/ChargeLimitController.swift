@@ -40,7 +40,9 @@ public final class ChargeLimitController {
         } else {
             self.config = ChargeLimitConfig()
         }
+        #if !MAS
         refreshHelperStatus()
+        #endif
     }
 
     private func persistConfig() {
@@ -50,6 +52,7 @@ public final class ChargeLimitController {
     }
 
     /// Reads SMAppService daemon status WITHOUT ever registering automatically.
+    #if !MAS
     public func refreshHelperStatus() {
         let service = SMAppService.daemon(plistName: kChargeBarHelperDaemonPlistName)
         switch service.status {
@@ -65,8 +68,10 @@ public final class ChargeLimitController {
             helperStatus = .unknown
         }
     }
+    #endif
 
     /// Explicit user-triggered helper registration. Never called on launch.
+    #if !MAS
     public func enableHelper() {
         let service = SMAppService.daemon(plistName: kChargeBarHelperDaemonPlistName)
         do {
@@ -80,8 +85,10 @@ public final class ChargeLimitController {
             lastHelperMessage = "Helper registration failed: \(error.localizedDescription)"
         }
     }
+    #endif
 
     /// Explicit user-triggered helper unregistration.
+    #if !MAS
     public func disableHelper() {
         let service = SMAppService.daemon(plistName: kChargeBarHelperDaemonPlistName)
         do {
@@ -95,6 +102,7 @@ public final class ChargeLimitController {
             lastHelperMessage = "Helper unregister failed: \(error.localizedDescription)"
         }
     }
+    #endif
 
     public func toggleTopUpTo100() {
         config.topUpTo100Active.toggle()
@@ -115,14 +123,18 @@ public final class ChargeLimitController {
         guard config.enabled else {
             careState = .inactive
             sailingPausedCharging = false
+            #if !MAS
             sendSMCIfActive(chargingEnabled: true, adapterDisabled: false, magSafeMode: 0)
+            #endif
             return
         }
 
         if config.topUpTo100Active {
             careState = .topUpOverride
             sailingPausedCharging = false
+            #if !MAS
             sendSMCIfActive(chargingEnabled: true, adapterDisabled: false, magSafeMode: 0)
+            #endif
             return
         }
 
@@ -139,22 +151,31 @@ public final class ChargeLimitController {
         if pct > limit && config.autoDischargeEnabled {
             careState = .dischargingToLimit
             sailingPausedCharging = true
+            #if !MAS
             sendSMCIfActive(chargingEnabled: false, adapterDisabled: true, magSafeMode: 0)
+            #endif
         } else if pct >= limit {
             careState = .heldAtLimit
             sailingPausedCharging = true
             // MagSafe LED mode: 3 = green (held at limit), 0 = system default
+            #if !MAS
             sendSMCIfActive(chargingEnabled: false, adapterDisabled: false, magSafeMode: config.magSafeLEDEnabled ? 3 : 0)
+            #endif
         } else if config.sailingEnabled && sailingPausedCharging && pct > floor {
             careState = .sailing
+            #if !MAS
             sendSMCIfActive(chargingEnabled: false, adapterDisabled: false, magSafeMode: config.magSafeLEDEnabled ? 3 : 0)
+            #endif
         } else {
             careState = .chargingToLimit
             sailingPausedCharging = false
+            #if !MAS
             sendSMCIfActive(chargingEnabled: true, adapterDisabled: false, magSafeMode: 0)
+            #endif
         }
     }
 
+    #if !MAS
     private func sendSMCIfActive(chargingEnabled: Bool, adapterDisabled: Bool, magSafeMode: Int) {
         guard helperStatus == .enabled else { return }
         let proxy = getHelperProxy()
@@ -189,4 +210,5 @@ public final class ChargeLimitController {
             }
         } as? ChargeBarHelperProtocol
     }
+    #endif
 }

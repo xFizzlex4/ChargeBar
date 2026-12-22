@@ -1,4 +1,5 @@
 import AppKit
+import GameController
 import QuartzCore
 import SwiftUI
 
@@ -23,6 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // redundant NSStatusItem replicant snapshot captures on 1s wattage ticks.
     private let iconLayer = CALayer()
     private let wattageLayer = CATextLayer()
+    /// Pinned connected device (or the lowest device on a desktop Mac), drawn after the wattage.
+    private let deviceIconLayer = CALayer()
+    private let deviceTextLayer = CATextLayer()
+    private let deviceFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+    private var lastDeviceSignature: String?
+    private var lastPrimarySignature: String?
     private var lastIconSignature: String?
     private var lastWattsTitle: String?
     private var lastLayoutSignature: String?
@@ -67,7 +74,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             wattageLayer.actions = noActions
 
             button.layer?.addSublayer(iconLayer)
+            deviceIconLayer.contentsScale = scale
+            deviceIconLayer.contentsGravity = .resizeAspect
+            deviceIconLayer.actions = noActions
+            deviceIconLayer.isHidden = true
+            deviceTextLayer.contentsScale = scale
+            deviceTextLayer.font = deviceFont
+            deviceTextLayer.fontSize = 11
+            deviceTextLayer.truncationMode = .none
+            deviceTextLayer.isWrapped = false
+            deviceTextLayer.actions = noActions
+            deviceTextLayer.isHidden = true
+
             button.layer?.addSublayer(wattageLayer)
+            button.layer?.addSublayer(deviceIconLayer)
+            button.layer?.addSublayer(deviceTextLayer)
         }
 
         popover = makePopover()
@@ -89,6 +110,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         coordinator.stop()
     }
 
+    /// The device shown in the menu bar: the pinned device, or on a desktop Mac the pinned
+    /// or lowest connected device so the item never shows a meaningless 0%.
+    private func menuBarDevice() -> DeviceBattery? {
+        if let pinned = coordinator.pinnedMenuBarDevice { return pinned }
+        if !coordinator.latestBattery.internalBatteryPresent {
+            return MenuBarDevicePin.resolve(pin: MenuBarDevicePin.lowest, devices: coordinator.devices)
+        }
+        return nil
+    }
+
+    private func deviceSymbolImage(_ device: DeviceBattery, dark: Bool) -> CGImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [dark ? .white : .black]))
+        guard let img = NSImage(systemSymbolName: device.category.sfSymbol, accessibilityDescription: device.name)?
+            .withSymbolConfiguration(config) else { return nil }
+        var r = NSRect(origin: .zero, size: img.size)
+        return img.cgImage(forProposedRect: &r, context: nil, hints: nil)
+    }
+
     private func updateStatusBarIcon() {
         guard let button = statusItem.button else { return }
         let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -98,7 +138,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let cfg = coordinator.wattageConfig
         let b = coordinator.latestBattery
         let theme = coordinator.menuBarTheme
-        let wattsText = cfg.showWattageInMenuBar ? cfg.formattedWatts(for: b) : ""
+        let desktop = !b.internalBatteryPresent
+        let device = menuBarDevice()
+        let deviceText = device.map { $0.percentageLabel } ?? ""
+        let primarySig = desktop ? "desktop|\(device?.id ?? "")|\(device?.percentage ?? -1)|\(device?.isCharging ?? false)" : "mac"
+        // Desktop Macs have no battery percentage, so the wattage readout is the primary text.
+        let wattsText = (cfg.showWattageInMenuBar && !desktop) ? cfg.formattedWatts(for: b) : ""
         let barH: CGFloat = max(22, button.bounds.height)
 
         // Most 1s wattage ticks change nothing on screen once the text is formatted.
@@ -112,9 +157,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
            lastLayoutSignature != nil,
            isDark == lastAppearanceDark,
            barH == lastBarHeight,
-           cfg == lastLayoutConfig {
+           cfg == lastLayoutConfig,
+           primarySig == lastPrimarySignature,
+           "\(device?.id ?? "")|\(device?.category.rawValue ?? "")|\(deviceText)|\(isDark)" == lastDeviceSignature {
             return
         }
+        lastPrimarySignature = primarySig
         lastLayoutConfig = cfg
         lastAppearanceDark = isDark
         lastBarHeight = barH
@@ -139,15 +187,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             textWidth = 0
         }
 
-        let totalWidth = cfg.showWattageInMenuBar
+        var totalWidth = (cfg.showWattageInMenuBar && !desktop)
             ? ceil(padX + iconSize.width + gap + textWidth + padX)
             : ceil(padX + iconSize.width + padX)
+        let deviceSymbolW: CGFloat = 15
+        let deviceTextW = device == nil ? 0 : ceil((deviceText as NSString).size(withAttributes: [.font: deviceFont]).width) + 1
+        if device != nil {
+            totalWidth = ceil((desktop ? padX : totalWidth - padX) + (desktop ? 0 : 6) + deviceSymbolW + 2 + deviceTextW + padX)
+        }
+        let deviceSig = "\(device?.id ?? "")|\(device?.category.rawValue ?? "")|\(deviceText)|\(isDark)"
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
         // 1. Update status item width & layer frames ONLY when layout dimensions change.
-        let layoutSig = "\(theme.rawValue)|\(cfg.showWattageInMenuBar)|\(cfg.fixedWidth)|\(totalWidth)|\(isDark)"
+        let layoutSig = "\(theme.rawValue)|\(cfg.showWattageInMenuBar)|\(cfg.fixedWidth)|\(totalWidth)|\(isDark)|\(desktop)|\(device != nil)|\(b.isCharging)|\(deviceTextW)"
         if layoutSig != lastLayoutSignature {
             lastLayoutSignature = layoutSig
             if totalWidth != lastStatusLength {
@@ -156,7 +210,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             let iconY = floor((barH - iconSize.height) / 2.0)
             iconLayer.frame = CGRect(x: padX, y: iconY, width: iconSize.width, height: iconSize.height)
-            wattageLayer.isHidden = !cfg.showWattageInMenuBar
+            wattageLayer.isHidden = !(cfg.showWattageInMenuBar && !desktop)
+            iconLayer.isHidden = desktop
+            deviceIconLayer.isHidden = device == nil
+            deviceTextLayer.isHidden = device == nil
+            if device != nil {
+                let devX = desktop ? padX : totalWidth - padX - deviceTextW - 2 - deviceSymbolW
+                deviceIconLayer.frame = CGRect(x: devX, y: floor((barH - 13) / 2.0), width: deviceSymbolW, height: 13)
+                deviceTextLayer.alignmentMode = .left
+                deviceTextLayer.foregroundColor = (isDark ? NSColor.white : NSColor.black).cgColor
+                let dH: CGFloat = 14
+                deviceTextLayer.frame = CGRect(x: devX + deviceSymbolW + 2, y: floor((barH - dH) / 2.0) + 1, width: deviceTextW, height: dH)
+            }
             wattageLayer.alignmentMode = cfg.fixedWidth ? .right : .left
             wattageLayer.foregroundColor = (isDark ? NSColor.white : NSColor.black).cgColor
             let textH: CGFloat = 15
@@ -182,6 +247,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if wattsText != lastWattsTitle {
             lastWattsTitle = wattsText
             wattageLayer.string = wattsText
+        }
+
+        // 4. Pinned device: redraw only when its symbol, percentage, or appearance changes.
+        if deviceSig != lastDeviceSignature {
+            lastDeviceSignature = deviceSig
+            if let device {
+                deviceIconLayer.contents = deviceSymbolImage(device, dark: isDark)
+                deviceTextLayer.string = deviceText
+            }
         }
 
         CATransaction.commit()
@@ -303,12 +377,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         appearanceItem.submenu = appearances
         menu.addItem(appearanceItem)
 
+        let pins = NSMenu()
+        let pinChoices: [(String, String)] = [(MenuBarDevicePin.none, "None"), (MenuBarDevicePin.lowest, "Lowest Battery Device")]
+        for (value, label) in pinChoices {
+            let item = NSMenuItem(title: label, action: #selector(setPinnedDevice(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = coordinator.menuBarPinnedDevice == value ? .on : .off
+            pins.addItem(item)
+        }
+        let pinCandidates = coordinator.devices.filter { $0.category != .mac && $0.isConnected }
+        if !pinCandidates.isEmpty { pins.addItem(.separator()) }
+        for dev in pinCandidates {
+            let item = NSMenuItem(title: "\(dev.name)  \(dev.percentageLabel)", action: #selector(setPinnedDevice(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = dev.id
+            item.state = coordinator.menuBarPinnedDevice == dev.id ? .on : .off
+            if let img = NSImage(systemSymbolName: dev.category.sfSymbol, accessibilityDescription: nil) {
+                img.size = NSSize(width: 14, height: 14)
+                item.image = img
+            }
+            pins.addItem(item)
+        }
+        let pinItem = NSMenuItem(title: "Pin Device in Menu Bar", action: nil, keyEquivalent: "")
+        pinItem.submenu = pins
+        menu.addItem(pinItem)
+
         menu.addItem(.separator())
 
+        #if !MAS
         let topUp = NSMenuItem(title: "Top Up to 100%", action: #selector(toggleTopUp(_:)), keyEquivalent: "")
         topUp.target = self
         topUp.state = coordinator.chargeLimit.config.topUpTo100Active ? .on : .off
         menu.addItem(topUp)
+        #endif
 
         coordinator.refreshLaunchAtLoginStatus()
         let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin(_:)), keyEquivalent: "")
@@ -373,6 +475,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         coordinator.refreshFull()
     }
 
+    @objc private func setPinnedDevice(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String else { return }
+        coordinator.menuBarPinnedDevice = value
+    }
+
     @objc private func toggleLaunchAtLogin(_ sender: Any?) {
         coordinator.setLaunchAtLogin(!coordinator.launchAtLoginEnabled)
     }
@@ -411,13 +518,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         coordinator.popoverDidClose()
         // Drop the SwiftUI hierarchy and the popover window so their view graph,
-        // layer backing stores, and rendering surfaces are freed while closed.
+        // layer backing stores, and rendering surfaces are released while closed.
         // NSPopover keeps its window and the hosting view alive after closing, so
         // drop the whole popover and build a fresh empty one for the next open.
         popover.delegate = nil
         popover.contentViewController = nil
         popover = makePopover()
     }
+}
+
+final class DiagnosticsScanBox: @unchecked Sendable {
+    var result = DeviceScanResult(devices: [], wirediOSStatus: "")
 }
 
 @main
@@ -448,17 +559,26 @@ enum ChargeBarMain {
         let battery = batteryReader.readSnapshot()
         // Take two quick energy samples 0.4s apart so delta CPU/energy is real
         _ = energyMonitor.sample(systemLoadWatts: battery.systemLoadWatts, limit: 12)
-        Thread.sleep(forTimeInterval: 0.4)
+        // Let GameController.framework deliver already-connected controllers before reading them.
+        GCController.shouldMonitorBackgroundEvents = true
+        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
         let topApps = Array(energyMonitor.sample(systemLoadWatts: battery.systemLoadWatts, limit: 5))
 
-        let sem = DispatchSemaphore(value: 0)
-        var scanResult = DeviceScanResult(devices: [], wirediOSStatus: "")
-        Task {
-            scanResult = await deviceMonitor.scanDevices(macBattery: battery)
-            sem.signal()
+        let scanBox = DiagnosticsScanBox()
+        MainActor.assumeIsolated {
+            let controllers = GameControllerMonitor.shared.currentControllers()
+            let sem = DispatchSemaphore(value: 0)
+            // Scan on a background queue so waiting here never blocks the work itself.
+            DispatchQueue.global(qos: .userInitiated).async {
+                Task {
+                    scanBox.result = await deviceMonitor.scanDevices(macBattery: battery, controllers: controllers)
+                    sem.signal()
+                }
+            }
+            _ = sem.wait(timeout: .now() + 10.0)
         }
-        _ = sem.wait(timeout: .now() + 10.0)
 
+        let scanResult = scanBox.result
         let report = DiagnosticsReport(
             battery: battery,
             devices: scanResult.devices,

@@ -2,6 +2,7 @@ import Foundation
 import IOKit
 import IOKit.ps
 
+#if !MAS
 // MARK: - Read-only AppleSMC Battery Temperature Reader
 
 private struct SMCKeyDataVers {
@@ -237,6 +238,8 @@ public final class ReadOnlySMCReader {
     }
 }
 
+#endif
+
 // MARK: - IOKit AppleSmartBattery Reader
 
 /// Small, cheap reading used by the fast menu bar timer.
@@ -250,7 +253,9 @@ public struct LivePowerReading: Equatable, Sendable {
 }
 
 public final class IOKitBatteryReader {
+    #if !MAS
     private let smcReader = ReadOnlySMCReader()
+    #endif
     /// AppleSmartBattery registry entry, looked up once and reused for every read.
     private var batteryService: io_service_t = 0
     private var powerSourceRunLoopSource: CFRunLoopSource?
@@ -307,10 +312,20 @@ public final class IOKitBatteryReader {
         return batteryService
     }
 
-    /// Live system power draw from the SMC PSTR key.
-    /// PSTR updates continuously, while PowerTelemetryData SystemLoad only refreshes every so often.
+    /// Live system power draw. Direct builds read the SMC PSTR key, which updates continuously.
+    /// Sandboxed MAS builds cannot open AppleSMC, so they read PowerTelemetryData SystemLoad
+    /// from the read-only AppleSmartBattery registry entry instead.
     public func readSystemPowerWatts() -> Double? {
+        #if MAS
+        let service = batteryRegistryEntry()
+        guard service != 0, let props = registryProperties(service),
+              let telemetry = props["PowerTelemetryData"] as? [String: Any],
+              let load = (telemetry["SystemLoad"] as? NSNumber)?.intValue,
+              load > 0, load < 500_000 else { return nil }
+        return Double(load) / 1000.0
+        #else
         smcReader.readPSTRWatts()
+        #endif
     }
 
     private func registryProperties(_ service: io_service_t) -> [String: Any]? {
@@ -371,6 +386,7 @@ public final class IOKitBatteryReader {
         }
 
         let watts: Double
+        #if !MAS
         if let pstr = readSystemPowerWatts() {
             watts = pstr
         } else if let sl = intVal(powerTelemetry, "SystemLoad"), sl >= 0, sl < 500_000 {
@@ -378,6 +394,13 @@ public final class IOKitBatteryReader {
         } else {
             watts = abs(batteryPowerWatts)
         }
+        #else
+        if let sl = intVal(powerTelemetry, "SystemLoad"), sl > 0, sl < 500_000 {
+            watts = Double(sl) / 1000.0
+        } else {
+            watts = abs(batteryPowerWatts)
+        }
+        #endif
 
         return LivePowerReading(
             percentage: percentage,
@@ -391,17 +414,17 @@ public final class IOKitBatteryReader {
 
     public func readSnapshot() -> BatterySnapshot {
         var service = batteryRegistryEntry()
-        guard service != 0 else { return .placeholder }
+        guard service != 0 else { return Self.desktopPlaceholder() }
         var maybeProps = registryProperties(service)
         if maybeProps == nil {
             IOObjectRelease(service)
             batteryService = 0
             service = batteryRegistryEntry()
-            guard service != 0 else { return .placeholder }
+            guard service != 0 else { return Self.desktopPlaceholder() }
             maybeProps = registryProperties(service)
         }
         guard let props = maybeProps else {
-            return .placeholder
+            return Self.desktopPlaceholder()
         }
 
         let batteryData = props["BatteryData"] as? [String: Any] ?? [:]
@@ -456,6 +479,7 @@ public final class IOKitBatteryReader {
 
         let adapterInputWatts = (systemPowerInMW.map { Double(max(0, $0)) / 1000.0 }) ?? 0.0
         let systemLoadWatts: Double
+        #if !MAS
         if let pstr = readSystemPowerWatts() {
             systemLoadWatts = pstr
         } else if let sl = systemLoadMW, sl >= 0, sl < 500_000 {
@@ -463,6 +487,13 @@ public final class IOKitBatteryReader {
         } else {
             systemLoadWatts = max(0.0, adapterInputWatts - batteryPowerWatts)
         }
+        #else
+        if let sl = systemLoadMW, sl >= 0, sl < 500_000 {
+            systemLoadWatts = Double(sl) / 1000.0
+        } else {
+            systemLoadWatts = max(0.0, adapterInputWatts - batteryPowerWatts)
+        }
+        #endif
 
         let adapterWatts = intVal(adapterDetails, "Watts") ?? 0
         let adapterName: String
@@ -502,9 +533,11 @@ public final class IOKitBatteryReader {
                 }
             }
         }
+        #if !MAS
         if tempC == nil {
             tempC = smcReader.readBatteryTemperatureCelsius()
         }
+        #endif
 
         // Service recommended (Apple criteria)
         let permFail = intVal(props, "PermanentFailureStatus") ?? 0
@@ -538,7 +571,29 @@ public final class IOKitBatteryReader {
             conditionLabel: conditionLabel,
             adapterName: adapterName,
             serialNumber: serial,
-            updatedAt: Date()
+            updatedAt: Date(),
+            adapterVoltageMV: isPluggedIn ? intVal(adapterDetails, "AdapterVoltage") : nil,
+            adapterCurrentMA: isPluggedIn ? intVal(adapterDetails, "Current") : nil,
+            hasInternalBattery: props["BatteryInstalled"] == nil ? true : boolVal(props, "BatteryInstalled")
         )
+    }
+
+    /// Desktop Macs have no AppleSmartBattery. Report "no internal battery" instead of fake numbers.
+    private static func desktopPlaceholder() -> BatterySnapshot {
+        var snap = BatterySnapshot.placeholder
+        snap.percentage = 0
+        snap.designCapacityMAh = 0
+        snap.nominalCapacityMAh = 0
+        snap.rawMaxCapacityMAh = 0
+        snap.rawCurrentCapacityMAh = 0
+        snap.temperatureC = nil
+        snap.cycleCount = 0
+        snap.timeRemainingMinutes = nil
+        snap.conditionLabel = "No Internal Battery"
+        snap.adapterName = "AC Power"
+        snap.isPluggedIn = true
+        snap.hasInternalBattery = false
+        snap.serialNumber = nil
+        return snap
     }
 }

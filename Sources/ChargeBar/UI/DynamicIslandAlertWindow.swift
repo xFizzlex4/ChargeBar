@@ -149,7 +149,7 @@ public final class DynamicIslandAlertPresenter {
         guard let screen else { return }
 
         // 1. Optional Screen Glow Overlay
-        if payload.glowEnabled && payload.glowIntensity > 0.01 {
+        if payload.glowEnabled && payload.glowIntensity > 0.01 && !FocusFilterState.glowSuppressed {
             let glow = NSWindow(
                 contentRect: screen.frame,
                 styleMask: [.borderless],

@@ -5,19 +5,25 @@ public final class MenuBarIconRenderer {
 
     /// Icon canvas is 18 pt tall for every style; the four Juno styles are drawn
     /// centered inside it. Dot Matrix adds its 4 pt charging bolt slot only while charging.
+    /// Width of "100%" in the given font, rounded up, so percentage styles always fit three digits.
+    private static func percentTextWidth(size: CGFloat, weight: NSFont.Weight) -> CGFloat {
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)]
+        return ceil(("100%" as NSString).size(withAttributes: attrs).width)
+    }
+
     public static func iconSize(for theme: MenuBarTheme, isCharging: Bool = false) -> NSSize {
         switch theme {
         case .iPhonePill: return NSSize(width: 34, height: 18)
-        case .classic:    return NSSize(width: 44, height: 18)
-        case .minimal:    return NSSize(width: 30, height: 18)
+        case .classic:    return NSSize(width: 22 + percentTextWidth(size: 10.5, weight: .semibold) + 3, height: 18)
+        case .minimal:    return NSSize(width: percentTextWidth(size: 11.5, weight: .bold) + 4, height: 18)
         case .ring:       return NSSize(width: 24, height: 18)
         case .nineVolt:   return NSSize(width: 26, height: 18)
         case .arcGauge:   return NSSize(width: 26, height: 18)
         case .segmentedBar: return NSSize(width: 32, height: 18)
-        case .compactText: return NSSize(width: 32, height: 18)
+        case .compactText: return NSSize(width: 7 + 3 + percentTextWidth(size: 12, weight: .bold) + 3, height: 18)
         case .verticalCell: return NSSize(width: 11, height: 18)
         case .braunTrack: return NSSize(width: 26, height: 18)
-        case .dotMatrix: return NSSize(width: isCharging ? 30 : 26, height: 18)
+        case .dotMatrix: return NSSize(width: 26, height: 18)
         case .chamferedIngot: return NSSize(width: 24, height: 18)
         }
     }
@@ -203,7 +209,7 @@ public final class MenuBarIconRenderer {
         accent.setFill()
         NSBezierPath(roundedRect: NSRect(x: iconRect.minX + 1.5, y: iconRect.minY + 1.5, width: innerW, height: iconRect.height - 3), xRadius: 1.5, yRadius: 1.5).fill()
 
-        let label = isCharging ? "\(pct)%⚡" : "\(pct)%"
+        let label = "\(pct)%"
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold),
             .foregroundColor: fg
@@ -213,7 +219,7 @@ public final class MenuBarIconRenderer {
     }
 
     private func drawMinimal(in rect: NSRect, pct: Int, isCharging: Bool, accent: NSColor) {
-        let label = isCharging ? "\(pct)⚡" : "\(pct)%"
+        let label = "\(pct)%"
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold),
             .foregroundColor: accent
@@ -304,15 +310,6 @@ extension MenuBarIconRenderer {
         bodyPath.lineWidth = 1.0
         bodyPath.stroke()
 
-        if isCharging {
-            let bolt = "\u{26A1}" as NSString
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 7, weight: .bold),
-                .foregroundColor: NSColor.white
-            ]
-            let sz = bolt.size(withAttributes: attrs)
-            bolt.draw(at: NSPoint(x: body.midX - sz.width / 2, y: body.minY + 1.6), withAttributes: attrs)
-        }
     }
 
     /// Open bottom radial gauge sweeping 240 degrees, with the percentage inside.
@@ -384,18 +381,8 @@ extension MenuBarIconRenderer {
         let totalW = markerW + gap + sz.width
         let x0 = rect.midX - totalW / 2
 
-        if isCharging {
-            let bolt = "\u{26A1}" as NSString
-            let bAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 10, weight: .bold),
-                .foregroundColor: accent
-            ]
-            let bsz = bolt.size(withAttributes: bAttrs)
-            bolt.draw(at: NSPoint(x: x0 + markerW / 2 - bsz.width / 2, y: rect.midY - bsz.height / 2), withAttributes: bAttrs)
-        } else {
-            accent.setFill()
-            NSBezierPath(ovalIn: NSRect(x: x0 + 0.5, y: rect.midY - 3.0, width: 6.0, height: 6.0)).fill()
-        }
+        accent.setFill()
+        NSBezierPath(ovalIn: NSRect(x: x0 + 0.5, y: rect.midY - 3.0, width: 6.0, height: 6.0)).fill()
         text.draw(at: NSPoint(x: x0 + markerW + gap, y: rect.midY - sz.height / 2), withAttributes: attrs)
     }
 }
@@ -425,24 +412,6 @@ extension MenuBarIconRenderer {
                     : NSColor(srgbRed: 0xD7 / 255, green: 0x00 / 255, blue: 0x15 / 255, alpha: 1)
             }
         }
-    }
-
-    /// Micro-bolt in spec coordinates (top-left origin, y down), centered on `center`.
-    private static func microBolt(center: CGPoint, height: CGFloat, width: CGFloat? = nil) -> CGPath {
-        let unit: [CGPoint] = [
-            CGPoint(x: 0.60, y: 0.00), CGPoint(x: 0.10, y: 0.57), CGPoint(x: 0.44, y: 0.57),
-            CGPoint(x: 0.36, y: 1.00), CGPoint(x: 0.92, y: 0.41), CGPoint(x: 0.55, y: 0.41)
-        ]
-        let w = width ?? height * 0.82
-        let x0 = center.x - w / 2
-        let y0 = center.y - height / 2
-        let path = CGMutablePath()
-        for (i, u) in unit.enumerated() {
-            let pt = CGPoint(x: x0 + u.x * w, y: y0 + u.y * height)
-            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-        }
-        path.closeSubpath()
-        return path
     }
 
     private static func octagon(in r: CGRect, cut: CGFloat) -> CGPath {
@@ -541,13 +510,7 @@ extension MenuBarIconRenderer {
         nub.closeSubpath()
         Self.fill(ctx, nub, palette.fg.withAlphaComponent(0.85))
 
-        let shell = CGPath(roundedRect: CGRect(x: 0, y: 2, width: 11, height: 13), cornerWidth: 2.2, cornerHeight: 2.2, transform: nil)
-        let bolt = Self.microBolt(center: CGPoint(x: 5.5, y: 8.5), height: 6.2)
-
         ctx.saveGState()
-        if isCharging {
-            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        }
 
         let strokePath = CGPath(roundedRect: CGRect(x: 0.5, y: 2.5, width: 10, height: 12), cornerWidth: 1.7, cornerHeight: 1.7, transform: nil)
         ctx.setStrokeColor(palette.fg.withAlphaComponent(0.9).cgColor)
@@ -564,15 +527,7 @@ extension MenuBarIconRenderer {
             ctx.restoreGState()
         }
 
-        if isCharging {
-            Self.knockout(ctx, bolt, strokeWidth: 1.1, clip: shell)
-            ctx.endTransparencyLayer()
-        }
         ctx.restoreGState()
-
-        if isCharging {
-            Self.fill(ctx, bolt, palette.fg)
-        }
     }
 
     /// 02 Braun Linear Track, 26 x 12 pt.
@@ -599,9 +554,6 @@ extension MenuBarIconRenderer {
         Self.knockout(ctx, Self.circle(center: dotCenter, radius: 2.85))
         Self.fill(ctx, Self.circle(center: dotCenter, radius: 2.25), palette.status)
 
-        if isCharging {
-            Self.knockout(ctx, Self.microBolt(center: dotCenter, height: 3.1))
-        }
     }
 
     /// 03 Dot Matrix, 26 x 6 pt, plus a 4 pt bolt slot while charging.
@@ -616,21 +568,12 @@ extension MenuBarIconRenderer {
                 Self.fill(ctx, Self.circle(center: c, radius: r), palette.status.withAlphaComponent(0.35 + 0.65 * frac))
             }
         }
-        if isCharging {
-            Self.fill(ctx, Self.microBolt(center: CGPoint(x: 28.1, y: 3), height: 5.6, width: 3.4), palette.fg)
-        }
     }
 
     /// 12 Chamfered Ingot, 24 x 12 pt.
     private func drawChamferedIngot(_ ctx: CGContext, p: CGFloat, isCharging: Bool, palette: JunoPalette) {
-        let shell = Self.octagon(in: CGRect(x: 0, y: 0, width: 24, height: 12), cut: 2.5)
         let well = Self.octagon(in: CGRect(x: 2.15, y: 2.15, width: 19.7, height: 7.7), cut: 1.55)
-        let bolt = Self.microBolt(center: CGPoint(x: 12, y: 6), height: 6.6)
-
         ctx.saveGState()
-        if isCharging {
-            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        }
 
         ctx.setStrokeColor(palette.fg.withAlphaComponent(0.9).cgColor)
         ctx.setLineWidth(1.1)
@@ -657,14 +600,6 @@ extension MenuBarIconRenderer {
             ctx.restoreGState()
         }
 
-        if isCharging {
-            Self.knockout(ctx, bolt, strokeWidth: 1.1, clip: shell)
-            ctx.endTransparencyLayer()
-        }
         ctx.restoreGState()
-
-        if isCharging {
-            Self.fill(ctx, bolt, palette.fg)
-        }
     }
 }

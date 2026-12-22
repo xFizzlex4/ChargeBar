@@ -78,12 +78,12 @@ public struct DropdownPopoverView: View {
         .frame(width: 390, height: 570)
         .background(.regularMaterial)
         .preferredColorScheme(preferredScheme)
-        .onAppear {
-            coordinator.setVisibleTab(isEnergy: selectedTab == .energy, isDevices: selectedTab == .devices)
-        }
-        .onChange(of: selectedTab) { _, tab in
-            coordinator.setVisibleTab(isEnergy: tab == .energy, isDevices: tab == .devices)
-        }
+        .onAppear { updateVisibleTab(selectedTab) }
+        .onChange(of: selectedTab) { _, tab in updateVisibleTab(tab) }
+    }
+
+    private func updateVisibleTab(_ tab: PopoverTab) {
+        coordinator.setVisibleTab(isEnergy: tab == .energy, isDevices: tab == .devices, isBattery: tab == .battery)
     }
 
     // MARK: - Header & Tabs
@@ -133,9 +133,17 @@ public struct DropdownPopoverView: View {
         .padding(.vertical, 10)
     }
 
+    private var visibleTabs: [PopoverTab] {
+        #if MAS
+        PopoverTab.allCases.filter { $0 != .care }
+        #else
+        PopoverTab.allCases
+        #endif
+    }
+
     private var tabBar: some View {
         HStack(spacing: 4) {
-            ForEach(PopoverTab.allCases) { tab in
+            ForEach(visibleTabs) { tab in
                 Button {
                     selectedTab = tab
                 } label: {
@@ -234,10 +242,10 @@ public struct DropdownPopoverView: View {
                         .stroke(batteryAccent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     VStack(spacing: 1) {
-                        Text("\(b.percentage)%")
+                        Text(b.internalBatteryPresent ? "\(b.percentage)%" : "AC")
                             .font(.system(size: 20, weight: .bold, design: .rounded))
                             .monospacedDigit()
-                        Text(b.isCharging ? "Charging" : (b.isPluggedIn ? "Plugged In" : "Draining"))
+                        Text(!b.internalBatteryPresent ? "Desktop Mac" : (b.isCharging ? "Charging" : (b.isPluggedIn ? "Plugged In" : "Draining")))
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -274,6 +282,10 @@ public struct DropdownPopoverView: View {
             }
             .padding(10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+
+            if b.internalBatteryPresent {
+                PowerFlowStrip(battery: b)
+            }
 
             // Health & Cycles Card
             VStack(alignment: .leading, spacing: 10) {
@@ -313,6 +325,10 @@ public struct DropdownPopoverView: View {
             }
             .padding(12)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+
+            if b.internalBatteryPresent {
+                HealthHistoryCard(records: coordinator.healthHistory)
+            }
 
             // Electrical & Raw mAh Grid
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
@@ -434,6 +450,7 @@ public struct DropdownPopoverView: View {
             .padding(12)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
 
+            #if !MAS
             // Privileged Helper Status Card
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -472,6 +489,7 @@ public struct DropdownPopoverView: View {
             }
             .padding(12)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+        #endif
         }
     }
 
@@ -515,7 +533,7 @@ public struct DropdownPopoverView: View {
                                     .font(.system(size: 10))
                                     .foregroundStyle(.green)
                             }
-                            Text("\(dev.percentage)%")
+                            Text(dev.percentageLabel)
                                 .font(.system(size: 13.5, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                         }
@@ -541,6 +559,7 @@ public struct DropdownPopoverView: View {
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
             }
 
+            #if !MAS
             // Wired iOS status footer
             HStack(spacing: 8) {
                 Image(systemName: "cable.connector")
@@ -552,6 +571,7 @@ public struct DropdownPopoverView: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+            #endif
         }
     }
 
@@ -570,6 +590,11 @@ public struct DropdownPopoverView: View {
     }
 
     private var energyTab: some View {
+        #if MAS
+        VStack(alignment: .leading, spacing: 10) {
+            SystemPowerHistoryCard(series: coordinator.systemPowerSeries, battery: coordinator.battery)
+        }
+        #else
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -635,6 +660,7 @@ public struct DropdownPopoverView: View {
                 }
             }
         }
+        #endif
     }
 
     private func sparkline(for app: EnergyAppSample) -> [Double] {

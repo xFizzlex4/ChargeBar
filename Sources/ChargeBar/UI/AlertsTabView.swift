@@ -77,6 +77,22 @@ public struct AlertsTabView: View {
                     .controlSize(.small)
                 }
 
+                // Inline editor: SwiftUI sheets collapse to a tiny window inside an NSPopover,
+                // so the new-alert editor expands in place inside the popover instead.
+                if showingAddRule, let rule = editingRule {
+                    AddAlertRuleEditor(rule: rule) { saved in
+                        var profile = coordinator.alertEngine.activeProfile
+                        profile.rules.append(saved)
+                        coordinator.alertEngine.activeProfile = profile
+                        showingAddRule = false
+                        editingRule = nil
+                    } onCancel: {
+                        showingAddRule = false
+                        editingRule = nil
+                    }
+                    .transition(.opacity)
+                }
+
                 ForEach(activeProfileBinding.rules) { $rule in
                     HStack(spacing: 8) {
                         Circle()
@@ -169,22 +185,10 @@ public struct AlertsTabView: View {
             .padding(10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
         }
-        .sheet(isPresented: $showingAddRule) {
-            if let rule = editingRule {
-                AddAlertRuleSheet(rule: rule) { saved in
-                    var profile = coordinator.alertEngine.activeProfile
-                    profile.rules.append(saved)
-                    coordinator.alertEngine.activeProfile = profile
-                    showingAddRule = false
-                } onCancel: {
-                    showingAddRule = false
-                }
-            }
-        }
     }
 }
 
-private struct AddAlertRuleSheet: View {
+private struct AddAlertRuleEditor: View {
     @State var rule: AlertRule
     let onSave: (AlertRule) -> Void
     let onCancel: () -> Void
@@ -194,7 +198,7 @@ private struct AddAlertRuleSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("New Battery Alert")
-                .font(.headline)
+                .font(.system(size: 12.5, weight: .semibold))
 
             TextField("Alert Name", text: $rule.name)
                 .textFieldStyle(.roundedBorder)
@@ -245,8 +249,10 @@ private struct AddAlertRuleSheet: View {
                     .buttonStyle(.borderedProminent)
             }
         }
-        .padding(16)
-        .frame(width: 320)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 1))
     }
 }
 

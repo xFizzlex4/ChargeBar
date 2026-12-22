@@ -61,6 +61,26 @@ public struct MenuBarSettingsSection: View {
                 }
             }
 
+            HStack {
+                Text("Pin Device")
+                    .font(.system(size: 11.5))
+                Spacer()
+                Picker("Pin Device", selection: $coordinator.menuBarPinnedDevice) {
+                    Text("None").tag(MenuBarDevicePin.none)
+                    Text("Lowest Battery").tag(MenuBarDevicePin.lowest)
+                    ForEach(coordinator.devices.filter { $0.category != .mac && $0.isConnected }) { dev in
+                        Text(dev.name).tag(dev.id)
+                    }
+                    if ![MenuBarDevicePin.none, MenuBarDevicePin.lowest].contains(coordinator.menuBarPinnedDevice),
+                       !coordinator.devices.contains(where: { $0.id == coordinator.menuBarPinnedDevice && $0.isConnected }) {
+                        Text("Pinned device (offline)").tag(coordinator.menuBarPinnedDevice)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 170)
+            }
+
             Divider()
 
             Toggle("Launch at Login", isOn: Binding(

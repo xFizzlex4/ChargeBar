@@ -123,6 +123,8 @@ public final class AlertEngine {
     }
 
     public func evaluate(battery: BatterySnapshot, devices: [DeviceBattery]) {
+        // Focus Filter: silence every ChargeBar alert while the chosen Focus is on.
+        guard !FocusFilterState.alertsSilenced else { return }
         let profile = activeProfile
         defer {
             previousBattery = battery

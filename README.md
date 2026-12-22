@@ -23,6 +23,17 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
   </tr>
 </table>
 
+## What's New in 0.6.0
+
+* **Game controller batteries.** DualSense, DualSense Edge, DualShock 4, Xbox Wireless, Xbox Elite Series 2, Switch Pro, and other controllers that report a battery level now show up with their own icons in the Devices tab, in device alerts, in menu bar pinning, and in the widgets.
+* **Battery health history.** A long term health chart records how your battery capacity changes over time, and you can export the history as CSV or JSON.
+* **Live power flow.** The power flow view shows where power is coming from and going, including USB-PD adapter details, and lists the hardware BMS percentage next to the percentage macOS reports.
+* **Shortcuts and Focus.** Shortcuts actions return your Mac battery status and your connected device batteries, and a ChargeBar Focus Filter can silence alerts or hide the screen glow while a Focus is on.
+* **Menu bar device pinning.** Pin a connected device, or the device with the lowest charge, so its battery shows in the menu bar. On a desktop Mac, the menu bar shows the pinned or lowest device instead of an empty battery.
+* **Mac App Store target.** A sandboxed `ChargeBarMAS` target is included for Mac App Store builds.
+* **Widgets that keep up.** The app and widget now share an App Group by default, widgets fall back to a fast read only live battery read, and timelines reload when something changes. Auto slots, Mac Battery Large, and All Batteries show connected devices first, then nearby devices that report a real battery level, so AirPods that are nearby but idle still appear. Accessory names that `pmset` writes in Mac Roman, such as names with a curly apostrophe, are now decoded instead of dropped.
+* **Cleaner menu bar and alerts.** Menu bar icons no longer draw lightning bolts, and wider spacing keeps percentages from clipping. Adding an alert now opens an editor inline in the Alerts tab.
+
 ## Features
 
 **Live Wattage in the Menu Bar**
@@ -70,7 +81,7 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 * Nothing is installed to the system until you explicitly enable the helper from the Care tab and approve it in System Settings.
 
 **Connected Apple Devices**
-* Tracks connected Mac, AirPods (with Left, Right, and Case breakdown), Magic Mouse, Magic Keyboard, Magic Trackpad, Beats, and iPhone/iPad batteries, sorted by lowest charge first.
+* Tracks connected Mac, AirPods (with Left, Right, and Case breakdown), Magic Mouse, Magic Keyboard, Magic Trackpad, Beats, iPhone/iPad, and game controller batteries, sorted by lowest charge first.
 * Per-device low battery and full charge alert thresholds.
 * When an iPhone or iPad is connected over USB and `libimobiledevice` is installed, ChargeBar also shows its real battery health, cycle count, temperature, and mAh capacity.
 
@@ -84,6 +95,7 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 * Mac Battery Medium can also show two small device rings under the Mac status. Right-click the widget and choose Edit to set Slot 1 and Slot 2 to Auto, None, or a specific device. Auto fills them with your connected devices that have the lowest charge.
 * **All Batteries** shows your Mac and connected Apple devices together. Small and Medium use rings, Medium can switch between Rings and Bars (with inline AirPods Left, Right, and Case levels), and Large lists devices lowest first with nested AirPods sub-cards.
 * Each widget has a Match System, Light, or Dark appearance option, and both widgets adapt to the macOS Clear and Tinted widget styles.
+* Auto slots and the device lists show connected devices first, then nearby devices that still report a battery level, such as AirPods sitting idle in range.
 
 ## Resource Use and Comparison with WattSec and Juicy
 
@@ -129,9 +141,9 @@ To keep idle draw low, ChargeBar splits menu bar rendering into a cached Core An
 
 ## Download
 
-Grab the latest universal macOS build (`ChargeBar-v0.5.5-macOS-universal.zip`) from the [Releases](https://github.com/xFizzlex4/ChargeBar/releases) page, unzip it, and move `ChargeBar.app` into `/Applications`.
+Grab the latest universal macOS build (`ChargeBar-v0.6.0-macOS-universal.zip`) from the [Releases](https://github.com/xFizzlex4/ChargeBar/releases) page, unzip it, and move `ChargeBar.app` into `/Applications`.
 
-Note: The prebuilt v0.5.5 zip is ad-hoc signed so it runs locally without requiring notarization. On first launch, right-click `ChargeBar.app` and choose **Open** (or allow it in **System Settings > Privacy & Security**). To register the optional `SMAppService` SMC helper daemon for hardware charge limiting, build from source with your own Apple Developer Team ID (see below).
+Note: The prebuilt v0.6.0 zip is ad-hoc signed so it runs locally without requiring notarization. On first launch, right-click `ChargeBar.app` and choose **Open** (or allow it in **System Settings > Privacy & Security**). To register the optional `SMAppService` SMC helper daemon for hardware charge limiting, build from source with your own Apple Developer Team ID (see below).
 
 ## Build from Source
 
@@ -160,8 +172,16 @@ macOS requires a real signing identity to register `SMAppService` launch daemons
    cp Config/LocalSigning.xcconfig.example Config/LocalSigning.xcconfig
    ```
 2. Edit `Config/LocalSigning.xcconfig` and set your `DEVELOPMENT_TEAM`. This file is gitignored.
-3. If you also want App Group sharing between `ChargeBar` and `ChargeBarWidgets`, add the `com.apple.security.application-groups` key from `Resources/ChargeBar-AppGroup.entitlements.example` into `Resources/ChargeBar.entitlements` and `Resources/ChargeBarWidgets.entitlements`.
+3. The App Group entitlement is included by default in `Resources/ChargeBar.entitlements` and `Resources/ChargeBarWidgets.entitlements` as `$(TeamIdentifierPrefix)group.app.chargebar.mac`, so it resolves to your own Team ID when you build with one. `Resources/ChargeBar-AppGroup.entitlements.example` shows the same key for reference.
 4. Build `ChargeBar.app`, copy it to `/Applications`, open the **Care** tab, and click **Install & Enable Helper**, then approve it in **System Settings > General > Login Items & Extensions**.
+
+### Mac App Store Target
+
+The `ChargeBarMAS` scheme builds a sandboxed app and widget pair using `Resources/ChargeBarMAS.entitlements` and `Resources/ChargeBarWidgetsMAS.entitlements`. It needs your own Apple Developer signing, set through `Config/LocalSigning.xcconfig`.
+
+```bash
+xcodebuild -project ChargeBar.xcodeproj -scheme ChargeBarMAS -configuration Release build
+```
 
 ### Optional: Wired iPhone and iPad Battery Health
 

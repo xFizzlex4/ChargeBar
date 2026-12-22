@@ -11,7 +11,7 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
 
     /// - Parameter includeDetailedScans: when false, skips `system_profiler SPBluetoothDataType`
     ///   and the libimobiledevice tools, leaving only `pmset -g accps` and in-process IOHID reads.
-    public func scanDevices(macBattery: BatterySnapshot, includeDetailedScans: Bool = true) async -> DeviceScanResult {
+    public func scanDevices(macBattery: BatterySnapshot, includeDetailedScans: Bool = true, controllers: [GameControllerReading] = []) async -> DeviceScanResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 var byName: [String: DeviceBattery] = [:]
@@ -39,11 +39,20 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                 for bt in btDevices {
                     // Merge with any matching accps device by normalized name
                     let normBT = self.normalizeName(bt.name)
-                    if let existingKey = byName.keys.first(where: { key in
+                    // normalizeName strips " case", so the separate accps "... Case" entry
+                    // matches too. Prefer the earbuds entry, and never let dictionary order
+                    // decide which one absorbs the per-bud levels.
+                    let matches = byName.keys.filter { key in
                         guard let ex = byName[key] else { return false }
                         let normEx = self.normalizeName(ex.name)
                         return normEx == normBT || normEx.hasPrefix(normBT) || normBT.hasPrefix(normEx)
-                    }), var existing = byName[existingKey] {
+                    }.sorted { a, b in
+                        let aCase = byName[a]?.category == .airPodsCase
+                        let bCase = byName[b]?.category == .airPodsCase
+                        if aCase != bCase { return !aCase }
+                        return a < b
+                    }
+                    if let existingKey = matches.first, var existing = byName[existingKey] {
                         existing.subLevels = bt.subLevels ?? existing.subLevels
                         if bt.percentage >= 0 {
                             existing.percentage = bt.percentage
@@ -51,6 +60,9 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                         if existing.category == .other {
                             existing.category = bt.category
                         }
+                        // pmset only lists accessories that are present, so a merged accps
+                        // entry keeps isConnected = true even when system_profiler files the
+                        // AirPods under device_not_connected while they sit idle in the case.
                         byName[existingKey] = existing
                     } else {
                         byName[bt.id] = bt
@@ -76,10 +88,50 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                     }
                 }
 
+                // 4b. Game controllers (GameController.framework + HID registry fallback)
+                for c in controllers {
+                    let normC = self.normalizeName(c.name)
+                    for (key, dev) in byName where key != "mac-internal" {
+                        let n = self.normalizeName(dev.name)
+                        let sameFamily = dev.isGameController || dev.category == .other
+                        if sameFamily && (n == normC || n.contains(normC) || normC.contains(n) || (c.category != .gameController && dev.isGameController && self.familyMatches(n, c.category))) {
+                            byName.removeValue(forKey: key)
+                        }
+                    }
+                    let id = "controller-" + normC
+                    byName[id] = DeviceBattery(
+                        id: id,
+                        name: c.name,
+                        category: c.category,
+                        percentage: c.percentage,
+                        isCharging: c.isCharging,
+                        isConnected: true
+                    )
+                }
+
+                // 4c. Background scans skip system_profiler, so fold a standalone pmset
+                // "... Case" entry into its AirPods entry here. Pure in-memory, no extra I/O.
+                for (caseKey, caseDev) in byName where caseDev.category == .airPodsCase {
+                    let normCase = self.normalizeName(caseDev.name)
+                    guard let apKey = byName.first(where: { $0.value.category == .airPods && self.normalizeName($0.value.name) == normCase })?.key,
+                          var ap = byName[apKey] else { continue }
+                    if ap.subLevels?.chargingCase == nil {
+                        var sub = ap.subLevels ?? DeviceSubLevels(left: nil, right: nil, chargingCase: nil)
+                        sub.chargingCase = caseDev.percentage
+                        ap.subLevels = sub
+                        byName[apKey] = ap
+                    }
+                    byName.removeValue(forKey: caseKey)
+                }
+
                 // 5. Wired iOS devices via libimobiledevice (if installed)
+                #if MAS
+                let (wiredDevices, wiredStatus): ([DeviceBattery], String) = ([], "")
+                #else
                 let (wiredDevices, wiredStatus) = includeDetailedScans
                     ? self.scanWirediOSDevices()
                     : ([], "Plug in over USB and open this tab to read wired iPhone or iPad health")
+                #endif
                 for w in wiredDevices {
                     byName[w.id] = w
                 }
@@ -127,7 +179,9 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
             return nil
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8)
+        // pmset writes the curly apostrophe in names like "Sam's AirPods" as Mac Roman 0xD5,
+        // which is not valid UTF-8. Fall back so accessory lines are not silently dropped.
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .macOSRoman)
     }
 
     private func categorize(_ name: String) -> DeviceCategory {
@@ -140,9 +194,22 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
         if lower.contains("mouse") { return .mouse }
         if lower.contains("keyboard") { return .keyboard }
         if lower.contains("trackpad") { return .trackpad }
-        if lower.contains("dualsense") || lower.contains("controller") || lower.contains("xbox") { return .controller }
+        if lower.contains("dualsense") || lower.contains("dualshock") { return .playstationController }
+        if lower.contains("xbox") { return .xboxController }
+        if lower.contains("controller") || lower.contains("joy-con") || lower.contains("gamepad") { return .gameController }
         if lower.contains("watch") { return .watch }
         return .other
+    }
+
+    private func familyMatches(_ normalizedName: String, _ category: DeviceCategory) -> Bool {
+        switch category {
+        case .playstationController:
+            return normalizedName.contains("dualsense") || normalizedName.contains("dualshock") || normalizedName.contains("wireless controller")
+        case .xboxController:
+            return normalizedName.contains("xbox")
+        default:
+            return false
+        }
     }
 
     private func parsePmsetAccps() -> [DeviceBattery] {
@@ -271,6 +338,7 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
         return devices
     }
 
+    #if !MAS
     private func scanWirediOSDevices() -> ([DeviceBattery], String) {
         let infoPaths = ["/opt/homebrew/bin/ideviceinfo", "/usr/local/bin/ideviceinfo"]
         let diagPaths = ["/opt/homebrew/bin/idevicediagnostics", "/usr/local/bin/idevicediagnostics"]
@@ -332,4 +400,5 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
         )
         return ([dev], "Connected via USB: \(name)")
     }
+#endif
 }

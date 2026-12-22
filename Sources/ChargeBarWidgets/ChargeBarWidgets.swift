@@ -114,17 +114,32 @@ enum MacSlotPick: Equatable {
     case empty
 }
 
-/// Resolves Slot 1 and Slot 2. Auto slots take the lowest-battery connected non-Mac
-/// devices, skipping anything a pinned slot already shows and never repeating each other.
+/// A device worth drawing: actively connected, or nearby/idle with a real battery
+/// reading (AirPods sitting in their case still report L/R/Case levels).
+func hasShowableBattery(_ d: DeviceBattery) -> Bool {
+    d.isConnected || d.percentage > 0 || (d.lowestReportedPercentage > 0)
+}
+
+/// Connected devices first, then nearby devices with a reading; lowest battery first within each group.
+func sortedConnectedFirst(_ devices: [DeviceBattery]) -> [DeviceBattery] {
+    let connected = sortedLowestFirst(devices.filter { $0.isConnected })
+    let nearby = sortedLowestFirst(devices.filter { !$0.isConnected && hasShowableBattery($0) })
+    return connected + nearby
+}
+
+/// Resolves Slot 1 and Slot 2. Auto slots take connected non-Mac devices first
+/// (lowest battery first), then fill remaining Auto slots from nearby devices that
+/// have a real battery reading, skipping anything a pinned slot already shows and
+/// never repeating each other. A pinned slot shows its device even when that device
+/// is currently reported as not connected, as long as it is in the snapshot.
 func resolveMacSlots(_ slot1: MacBatterySlotEntity?, _ slot2: MacBatterySlotEntity?,
                      devices: [DeviceBattery]) -> [MacSlotPick] {
     let choices = [slot1 ?? .auto, slot2 ?? .auto]
     if choices.allSatisfy({ $0.isNone }) { return [] }
 
     let external = devices.filter { $0.category != .mac }
-    let connected = sortedLowestFirst(external.filter { $0.isConnected })
     let pinnedIDs = Set(choices.filter { !$0.isAuto && !$0.isNone }.map { $0.id })
-    var autoPool = connected.filter { !pinnedIDs.contains($0.id) }
+    var autoPool = sortedConnectedFirst(external).filter { !pinnedIDs.contains($0.id) }
 
     var picks: [MacSlotPick] = []
     for choice in choices {
@@ -196,7 +211,7 @@ private func loadPayload(isPreview: Bool) -> SharedChargeBarPayload {
 }
 
 private func nextRefresh() -> Date {
-    Date().addingTimeInterval(15 * 60)
+    Date().addingTimeInterval(5 * 60)
 }
 
 struct MacBatteryProvider: AppIntentTimelineProvider {
@@ -401,6 +416,9 @@ extension DeviceBattery {
         case .iPhone: return "iPhone"
         case .iPad: return "iPad"
         case .watch: return "Watch"
+        case .playstationController: return name.localizedCaseInsensitiveContains("edge") ? "DualSense Edge" : (name.localizedCaseInsensitiveContains("dualshock") ? "DualShock 4" : "DualSense")
+        case .xboxController: return name.localizedCaseInsensitiveContains("elite") ? "Xbox Elite" : "Xbox"
+        case .controller, .gameController: return "Controller"
         default:
             let trimmed = name.replacingOccurrences(of: "Magic ", with: "")
             return trimmed
@@ -415,7 +433,8 @@ extension DeviceBattery {
         case .iPhone: return 3
         case .iPad: return 4
         case .trackpad, .mouse, .keyboard: return 5
-        default: return 6
+        case .controller, .playstationController, .xboxController, .gameController: return 6
+        default: return 7
         }
     }
 }
@@ -515,6 +534,12 @@ func sortedLowestFirst(_ devices: [DeviceBattery]) -> [DeviceBattery] {
     }
 }
 
+/// Stable regrouping: connected devices first, Mac always first among them.
+func connectedFirst(_ devices: [DeviceBattery]) -> [DeviceBattery] {
+    devices.filter { $0.category == .mac } + devices.filter { $0.category != .mac && $0.isConnected }
+        + devices.filter { $0.category != .mac && !$0.isConnected }
+}
+
 func sortedAppleOrder(_ devices: [DeviceBattery]) -> [DeviceBattery] {
     devices.sorted {
         if $0.appleOrder != $1.appleOrder { return $0.appleOrder < $1.appleOrder }
@@ -523,7 +548,8 @@ func sortedAppleOrder(_ devices: [DeviceBattery]) -> [DeviceBattery] {
 }
 
 func devicesWithMac(_ payload: SharedChargeBarPayload) -> [DeviceBattery] {
-    var list = payload.devices.filter { $0.isConnected }
+    var list = sortedConnectedFirst(payload.devices.filter { $0.category != .mac })
+    list.insert(contentsOf: payload.devices.filter { $0.category == .mac }, at: 0)
     if !list.contains(where: { $0.category == .mac }) {
         list.insert(
             DeviceBattery(
@@ -900,7 +926,7 @@ struct CompactSlotRing: View {
                           tone: tone(percentage: dev.lowestReportedPercentage, isCharging: dev.isCharging),
                           symbol: dev.widgetSymbol, charging: dev.isCharging, badgeSize: 10)
                     .opacity(dev.isConnected ? 1 : 0.55)
-                Text("\(dev.percentage)%")
+                Text(dev.percentageLabel)
                     .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(p.primary)
@@ -1014,7 +1040,7 @@ struct MacLargeView: View {
     @Environment(\.widgetPalette) private var p
 
     private var connected: [DeviceBattery] {
-        sortedLowestFirst(devices.filter { $0.isConnected && $0.category != .mac })
+        sortedConnectedFirst(devices.filter { $0.category != .mac })
     }
 
     var body: some View {
@@ -1156,14 +1182,14 @@ struct AllBatteriesWidgetView: View {
         WidgetSurface(appearance: entry.configuration.appearance) {
             switch familyOverride ?? family {
             case .systemSmall:
-                AllSmallRingsView(devices: sortedAppleOrder(devices))
+                AllSmallRingsView(devices: connectedFirst(sortedAppleOrder(devices)))
             case .systemLarge, .systemExtraLarge:
-                AllLargeListView(devices: sortedLowestFirst(devices), payload: entry.payload, pinned: pinned)
+                AllLargeListView(devices: connectedFirst(sortedLowestFirst(devices)), payload: entry.payload, pinned: pinned)
             default:
                 if entry.configuration.mediumStyle == .bars {
-                    AllMediumBarsView(devices: sortedLowestFirst(devices), payload: entry.payload)
+                    AllMediumBarsView(devices: connectedFirst(sortedLowestFirst(devices)), payload: entry.payload)
                 } else {
-                    AllMediumRingsView(devices: sortedAppleOrder(devices))
+                    AllMediumRingsView(devices: connectedFirst(sortedAppleOrder(devices)))
                 }
             }
         }
@@ -1287,7 +1313,7 @@ struct AllMediumBarsView: View {
                     .padding(.trailing, 2)
             }
             LevelBar(pct: low, height: 6, tone: t, width: subs == nil ? 110 : 44)
-            Text("\(dev.percentage)%")
+            Text(dev.percentageLabel)
                 .font(.system(size: 13, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(p.text(t))
@@ -1441,7 +1467,7 @@ struct AllLargeListView: View {
             }
             Spacer(minLength: 4)
             LevelBar(pct: low, height: 6, tone: t, width: 84)
-            Text("\(dev.percentage)%")
+            Text(dev.percentageLabel)
                 .font(.system(size: 14, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(p.text(t))

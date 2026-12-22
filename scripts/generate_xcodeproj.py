@@ -26,7 +26,9 @@ def main():
     source_files = [
         "Sources/Shared/ChargeBarModels.swift",
         "Sources/Shared/SharedSnapshotStore.swift",
+        "Sources/Shared/WidgetLiveBatteryReader.swift",
         "Sources/Shared/HelperXPCProtocol.swift",
+        "Sources/Shared/FocusFilterState.swift",
         "Sources/ChargeBar/App/ChargeBarApp.swift",
         "Sources/ChargeBar/App/AppCoordinator.swift",
         "Sources/ChargeBar/App/ScreenshotRenderer.swift",
@@ -36,11 +38,16 @@ def main():
         "Sources/ChargeBar/Core/ChargeLimitController.swift",
         "Sources/ChargeBar/Core/AlertEngine.swift",
         "Sources/ChargeBar/Core/MenuBarWattageConfig.swift",
+        "Sources/ChargeBar/Core/GameControllerMonitor.swift",
+        "Sources/ChargeBar/Core/BatteryHealthHistoryStore.swift",
+        "Sources/ChargeBar/Intents/ChargeBarIntents.swift",
+        "Sources/ChargeBar/Store/StoreManager.swift",
         "Sources/ChargeBar/UI/MenuBarIconRenderer.swift",
         "Sources/ChargeBar/UI/DynamicIslandAlertWindow.swift",
         "Sources/ChargeBar/UI/DropdownPopoverView.swift",
         "Sources/ChargeBar/UI/AlertsTabView.swift",
         "Sources/ChargeBar/UI/MenuBarSettingsSection.swift",
+        "Sources/ChargeBar/UI/BatteryInsightsViews.swift",
         "Sources/ChargeBarHelper/main.swift",
         "Sources/ChargeBarWidgets/ChargeBarWidgets.swift",
     ]
@@ -53,6 +60,8 @@ def main():
         "Resources/ChargeBarHelper-Info.plist",
         "Resources/app.chargebar.mac.helper.plist",
         "Resources/AppIcon.icns",
+        "Resources/ChargeBarMAS.entitlements",
+        "Resources/ChargeBarWidgetsMAS.entitlements",
     ]
 
     frameworks = [
@@ -63,12 +72,16 @@ def main():
         ("SwiftUI.framework", "System/Library/Frameworks/SwiftUI.framework"),
         ("AppIntents.framework", "System/Library/Frameworks/AppIntents.framework"),
         ("Foundation.framework", "System/Library/Frameworks/Foundation.framework"),
+        ("GameController.framework", "System/Library/Frameworks/GameController.framework"),
+        ("StoreKit.framework", "System/Library/Frameworks/StoreKit.framework"),
     ]
 
     app_sources = [f for f in source_files if f.startswith("Sources/Shared/") or f.startswith("Sources/ChargeBar/")]
     widget_sources = [
         "Sources/Shared/ChargeBarModels.swift",
+        "Sources/Shared/FocusFilterState.swift",
         "Sources/Shared/SharedSnapshotStore.swift",
+        "Sources/Shared/WidgetLiveBatteryReader.swift",
         "Sources/ChargeBarWidgets/ChargeBarWidgets.swift",
     ]
     helper_sources = [
@@ -76,8 +89,8 @@ def main():
         "Sources/ChargeBarHelper/main.swift",
     ]
 
-    app_frameworks = ["IOKit.framework", "WidgetKit.framework", "ServiceManagement.framework", "ApplicationServices.framework"]
-    widget_frameworks = ["WidgetKit.framework", "SwiftUI.framework", "AppIntents.framework"]
+    app_frameworks = ["IOKit.framework", "WidgetKit.framework", "ServiceManagement.framework", "ApplicationServices.framework", "AppIntents.framework", "GameController.framework", "StoreKit.framework"]
+    widget_frameworks = ["WidgetKit.framework", "SwiftUI.framework", "AppIntents.framework", "IOKit.framework"]
     helper_frameworks = ["IOKit.framework", "Foundation.framework"]
 
     # File references
@@ -197,22 +210,22 @@ def main():
     app_common = {
         "CODE_SIGN_ENTITLEMENTS": "Resources/ChargeBar.entitlements",
         "COMBINE_HIDPI_IMAGES": "YES",
-        "CURRENT_PROJECT_VERSION": "7",
+        "CURRENT_PROJECT_VERSION": "10",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBar-Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks"],
-        "MARKETING_VERSION": "0.5.5",
+        "MARKETING_VERSION": "0.6.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac",
         "PRODUCT_NAME": "ChargeBar",
     }
 
     widgets_common = {
         "CODE_SIGN_ENTITLEMENTS": "Resources/ChargeBarWidgets.entitlements",
-        "CURRENT_PROJECT_VERSION": "7",
+        "CURRENT_PROJECT_VERSION": "10",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBarWidgets-Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks"],
-        "MARKETING_VERSION": "0.5.5",
+        "MARKETING_VERSION": "0.6.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac.widgets",
         "PRODUCT_NAME": "ChargeBarWidgets",
         "SKIP_INSTALL": "YES",
@@ -220,10 +233,10 @@ def main():
 
     helper_common = {
         "CREATE_INFOPLIST_SECTION_IN_BINARY": "YES",
-        "CURRENT_PROJECT_VERSION": "7",
+        "CURRENT_PROJECT_VERSION": "10",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBarHelper-Info.plist",
-        "MARKETING_VERSION": "0.5.5",
+        "MARKETING_VERSION": "0.6.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac.helper",
         "PRODUCT_NAME": "app.chargebar.mac.helper",
         "SKIP_INSTALL": "YES",
@@ -464,6 +477,148 @@ def main():
     pbx.append(f"\trootObject = {proj_id};")
     pbx.append("}")
 
+
+    # ---- Mac App Store targets (sandboxed, no privileged helper) ----
+    mas_app_sources = list(app_sources)
+    mas_widget_sources = list(widget_sources)
+    mas_src_bfs = [add_bf("mas_app_src", uid(f"fref:{f}"), os.path.basename(f)) for f in mas_app_sources]
+    mas_widget_src_bfs = [add_bf("mas_widget_src", uid(f"fref:{f}"), os.path.basename(f)) for f in mas_widget_sources]
+    mas_fw_bfs = [add_bf("mas_app_fw", uid(f"fwref:{n}"), n) for n in app_frameworks]
+    mas_widget_fw_bfs = [add_bf("mas_widget_fw", uid(f"fwref:{n}"), n) for n in widget_frameworks]
+    prod_mas = uid("prod:ChargeBarMAS.app")
+    prod_mas_widgets = uid("prod:ChargeBarWidgetsMAS.appex")
+    mas_embed_widget_bf = add_bf("mas_embed_widget", prod_mas_widgets, "ChargeBarWidgetsMAS.appex", "ATTRIBUTES = (RemoveHeadersOnCopy, ); ")
+    mas_icon_bf = add_bf("mas_app_res", uid("fref:Resources/AppIcon.icns"), "AppIcon.icns")
+
+    t_mas = uid("target:ChargeBarMAS")
+    t_mas_widgets = uid("target:ChargeBarWidgetsMAS")
+    p_mas_src = uid("phase:mas:src")
+    p_mas_fw = uid("phase:mas:fw")
+    p_mas_res = uid("phase:mas:resources")
+    p_mas_embed = uid("phase:mas:embed_ext")
+    p_masw_src = uid("phase:maswidgets:src")
+    p_masw_fw = uid("phase:maswidgets:fw")
+    mas_dep_proxy = uid("proxy:maswidgets")
+    mas_dep = uid("dep:maswidgets")
+
+    mas_common = dict(app_common)
+    mas_common.update({
+        "CODE_SIGN_ENTITLEMENTS": "Resources/ChargeBarMAS.entitlements",
+        "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac",
+        "PRODUCT_NAME": "ChargeBarMAS",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "MAS $(inherited)",
+        "ENABLE_APP_SANDBOX": "YES",
+    })
+    masw_common = dict(widgets_common)
+    masw_common.update({
+        "CODE_SIGN_ENTITLEMENTS": "Resources/ChargeBarWidgetsMAS.entitlements",
+        "PRODUCT_NAME": "ChargeBarWidgetsMAS",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "MAS $(inherited)",
+    })
+
+    def insert_before(section_end, lines):
+        idx = pbx.index(section_end)
+        pbx[idx:idx] = lines
+
+    # Rebuild PBXBuildFile entries for the new build files by regenerating that section.
+    bf_start = pbx.index("/* Begin PBXBuildFile section */")
+    bf_end = pbx.index("/* End PBXBuildFile section */")
+    new_bf = []
+    for bf_id, fref_id, name, settings in build_files:
+        s_part = f" settings = {{{settings}}};" if settings else ""
+        new_bf.append(f"\t\t{bf_id} /* {name} */ = {{isa = PBXBuildFile; fileRef = {fref_id} /* {name} */;{s_part} }};")
+    pbx[bf_start + 1:bf_end] = new_bf
+
+    insert_before("/* End PBXContainerItemProxy section */", [
+        f"\t\t{mas_dep_proxy} = {{isa = PBXContainerItemProxy; containerPortal = {proj_id}; proxyType = 1; remoteGlobalIDString = {t_mas_widgets}; remoteInfo = ChargeBarWidgetsMAS; }};",
+    ])
+    insert_before("/* End PBXCopyFilesBuildPhase section */", [f"""\t\t{p_mas_embed} /* Embed App Extensions */ = {{
+\t\t\tisa = PBXCopyFilesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tdstPath = "";
+\t\t\tdstSubfolderSpec = 13;
+\t\t\tfiles = (
+\t\t\t\t{mas_embed_widget_bf} /* ChargeBarWidgetsMAS.appex */,
+\t\t\t);
+\t\t\tname = "Embed App Extensions";
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};"""])
+    insert_before("/* End PBXResourcesBuildPhase section */", [f"""\t\t{p_mas_res} /* Resources */ = {{
+\t\t\tisa = PBXResourcesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+\t\t\t\t{mas_icon_bf} /* AppIcon.icns */,
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};"""])
+    insert_before("/* End PBXFileReference section */", [
+        f"\t\t{prod_mas} /* ChargeBarMAS.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChargeBarMAS.app; sourceTree = BUILT_PRODUCTS_DIR; }};",
+        f"\t\t{prod_mas_widgets} /* ChargeBarWidgetsMAS.appex */ = {{isa = PBXFileReference; explicitFileType = \"wrapper.app-extension\"; includeInIndex = 0; path = ChargeBarWidgetsMAS.appex; sourceTree = BUILT_PRODUCTS_DIR; }};",
+    ])
+    insert_before("/* End PBXFrameworksBuildPhase section */", [
+        render_fw_phase(p_mas_fw, mas_fw_bfs),
+        render_fw_phase(p_masw_fw, mas_widget_fw_bfs),
+    ])
+    insert_before("/* End PBXNativeTarget section */", [f"""\t\t{t_mas} /* ChargeBarMAS */ = {{
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = {uid("cfglist:mas")};
+\t\t\tbuildPhases = (
+\t\t\t\t{p_mas_src},
+\t\t\t\t{p_mas_fw},
+\t\t\t\t{p_mas_res},
+\t\t\t\t{p_mas_embed},
+\t\t\t);
+\t\t\tbuildRules = ();
+\t\t\tdependencies = (
+\t\t\t\t{mas_dep},
+\t\t\t);
+\t\t\tname = ChargeBarMAS;
+\t\t\tproductName = ChargeBarMAS;
+\t\t\tproductReference = {prod_mas};
+\t\t\tproductType = "com.apple.product-type.application";
+\t\t}};""", f"""\t\t{t_mas_widgets} /* ChargeBarWidgetsMAS */ = {{
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = {uid("cfglist:maswidgets")};
+\t\t\tbuildPhases = (
+\t\t\t\t{p_masw_src},
+\t\t\t\t{p_masw_fw},
+\t\t\t);
+\t\t\tbuildRules = ();
+\t\t\tdependencies = ();
+\t\t\tname = ChargeBarWidgetsMAS;
+\t\t\tproductName = ChargeBarWidgetsMAS;
+\t\t\tproductReference = {prod_mas_widgets};
+\t\t\tproductType = "com.apple.product-type.app-extension";
+\t\t}};"""])
+    insert_before("/* End PBXSourcesBuildPhase section */", [
+        render_src_phase(p_mas_src, mas_src_bfs),
+        render_src_phase(p_masw_src, mas_widget_src_bfs),
+    ])
+    insert_before("/* End PBXTargetDependency section */", [
+        f"\t\t{mas_dep} = {{isa = PBXTargetDependency; target = {t_mas_widgets}; targetProxy = {mas_dep_proxy}; }};",
+    ])
+    insert_before("/* End XCBuildConfiguration section */", [
+        render_cfg(uid("cfg:mas:Debug"), "Debug", mas_common),
+        render_cfg(uid("cfg:mas:Release"), "Release", mas_common),
+        render_cfg(uid("cfg:maswidgets:Debug"), "Debug", masw_common),
+        render_cfg(uid("cfg:maswidgets:Release"), "Release", masw_common),
+    ])
+    insert_before("/* End XCConfigurationList section */", [
+        render_cfglist(uid("cfglist:mas"), uid("cfg:mas:Debug"), uid("cfg:mas:Release")),
+        render_cfglist(uid("cfglist:maswidgets"), uid("cfg:maswidgets:Debug"), uid("cfg:maswidgets:Release")),
+    ])
+    # Products group and project target list (these sections are single multi-line entries)
+    for i, line in enumerate(pbx):
+        needle = f"\t\t\t\t{prod_helper},\n"
+        if needle in line and "isa = PBXGroup" in line:
+            pbx[i] = line.replace(needle, needle + f"\t\t\t\t{prod_mas},\n\t\t\t\t{prod_mas_widgets},\n", 1)
+            break
+    for i, line in enumerate(pbx):
+        needle = f"\t\t\t\t{t_helper},\n"
+        if needle in line and "targets = (" in line:
+            pbx[i] = line.replace(needle, needle + f"\t\t\t\t{t_mas},\n\t\t\t\t{t_mas_widgets},\n", 1)
+            break
+
     (PROJ / "project.pbxproj").write_text("\n".join(pbx) + "\n", encoding="utf-8")
 
     scheme_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -513,6 +668,34 @@ def main():
 </Scheme>
 """
     (SCHEMES / "ChargeBar.xcscheme").write_text(scheme_xml, encoding="utf-8")
+
+    mas_scheme = f"""<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion = "1600"
+   version = "1.7">
+   <BuildAction
+      parallelizeBuildables = "YES"
+      buildImplicitDependencies = "YES">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "{uid("target:ChargeBarMAS")}"
+               BuildableName = "ChargeBarMAS.app"
+               BlueprintName = "ChargeBarMAS"
+               ReferencedContainer = "container:ChargeBar.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+</Scheme>
+"""
+    (SCHEMES / "ChargeBarMAS.xcscheme").write_text(mas_scheme, encoding="utf-8")
     print("Generated ChargeBar.xcodeproj successfully")
 
 

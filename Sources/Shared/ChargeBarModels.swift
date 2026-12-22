@@ -26,6 +26,11 @@ public struct BatterySnapshot: Codable, Equatable, Sendable {
     public var adapterName: String
     public var serialNumber: String?
     public var updatedAt: Date
+    /// Negotiated USB-PD adapter output (AdapterDetails AdapterVoltage / Current), 0 when unknown.
+    public var adapterVoltageMV: Int?
+    public var adapterCurrentMA: Int?
+    /// False on desktop Macs (iMac, Mac mini, Mac Studio) that have no internal battery.
+    public var hasInternalBattery: Bool?
 
     /// Apple-style health % (NominalChargeCapacity / DesignCapacity, capped at 100%).
     public var healthPercent: Double {
@@ -43,6 +48,24 @@ public struct BatterySnapshot: Codable, Equatable, Sendable {
     public var cycleProgress: Double {
         guard designCycleCount > 0 else { return 0 }
         return min(1.0, Double(cycleCount) / Double(designCycleCount))
+    }
+
+    public var internalBatteryPresent: Bool { hasInternalBattery ?? true }
+
+    /// Hardware BMS state of charge: AppleRawCurrentCapacity / AppleRawMaxCapacity.
+    public var hardwareBMSPercent: Double? {
+        guard rawMaxCapacityMAh > 0, rawCurrentCapacityMAh > 0 else { return nil }
+        return min(100.0, Double(rawCurrentCapacityMAh) / Double(rawMaxCapacityMAh) * 100.0)
+    }
+
+    public var adapterVoltageVolts: Double? {
+        guard let mv = adapterVoltageMV, mv > 0 else { return nil }
+        return Double(mv) / 1000.0
+    }
+
+    public var adapterCurrentAmps: Double? {
+        guard let ma = adapterCurrentMA, ma > 0 else { return nil }
+        return Double(ma) / 1000.0
     }
 
     public var voltageVolts: Double {
@@ -94,7 +117,10 @@ public struct BatterySnapshot: Codable, Equatable, Sendable {
         conditionLabel: "Normal",
         adapterName: "Battery",
         serialNumber: nil,
-        updatedAt: Date()
+        updatedAt: Date(),
+        adapterVoltageMV: nil,
+        adapterCurrentMA: nil,
+        hasInternalBattery: true
     )
 }
 
@@ -113,6 +139,9 @@ public enum DeviceCategory: String, Codable, CaseIterable, Sendable {
     case controller
     case watch
     case other
+    case playstationController
+    case xboxController
+    case gameController
 
     public var sfSymbol: String {
         switch self {
@@ -125,7 +154,9 @@ public enum DeviceCategory: String, Codable, CaseIterable, Sendable {
         case .keyboard: return "keyboard"
         case .trackpad: return "trackpad"
         case .beats: return "beats.headphones"
-        case .controller: return "gamecontroller"
+        case .controller, .gameController: return "gamecontroller.fill"
+        case .playstationController: return "playstation.logo"
+        case .xboxController: return "xbox.logo"
         case .watch: return "applewatch"
         case .other: return "bolt.batteryblock"
         }
@@ -200,6 +231,17 @@ public struct DeviceBattery: Codable, Equatable, Identifiable, Sendable {
         self.wiredHealth = wiredHealth
         self.lowAlertThreshold = lowAlertThreshold
         self.notifyWhenFull = notifyWhenFull
+    }
+
+    public var isGameController: Bool {
+        switch category {
+        case .controller, .playstationController, .xboxController, .gameController: return true
+        default: return false
+        }
+    }
+
+    public var percentageLabel: String {
+        percentage < 0 ? "n/a" : "\(percentage)%"
     }
 
     public var lowestReportedPercentage: Int {

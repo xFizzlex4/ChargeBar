@@ -47,6 +47,22 @@ public final class AppCoordinator {
         }
     }
 
+    /// Menu bar device pin: "none", "lowest", or a device id.
+    public var menuBarPinnedDevice: String {
+        didSet {
+            guard menuBarPinnedDevice != oldValue else { return }
+            MenuBarDevicePin.save(menuBarPinnedDevice)
+            onMenuBarNeedsRedraw?()
+        }
+    }
+    /// Device currently drawn beside the menu bar icon, if any.
+    public var pinnedMenuBarDevice: DeviceBattery? {
+        MenuBarDevicePin.resolve(pin: menuBarPinnedDevice, devices: devices)
+    }
+    /// Health history shown in the Battery tab. Loaded only while that tab is visible.
+    public var healthHistory: [BatteryHealthRecord] = []
+    public let store = StoreManager.shared
+
     public var onMenuBarNeedsRedraw: (() -> Void)?
     public var onAppearanceChanged: (() -> Void)?
 
@@ -60,6 +76,7 @@ public final class AppCoordinator {
     /// Set by the app delegate when the dropdown opens or closes.
     public private(set) var popoverVisible = false
     private var visibleTabIsEnergy = false
+    public var systemPowerSeries: [Double] = []
     private var visibleTabIsDevices = false
     private var lastTabIsEnergy = false
     private var lastTabIsDevices = false
@@ -80,7 +97,6 @@ public final class AppCoordinator {
     private static let backgroundEnergyInterval: TimeInterval = 300
     private static let visibleEnergyInterval: TimeInterval = 3
     private static let chargeLimitInterval: TimeInterval = 30
-    private static let widgetReloadInterval: TimeInterval = 300
     private static let devicePollInterval: TimeInterval = 300
     private static let idleNoWattageInterval: TimeInterval = 60
 
@@ -93,6 +109,7 @@ public final class AppCoordinator {
         }
         self.wattageConfig = MenuBarWattageConfig.load()
         self.appearanceMode = AppAppearanceMode.load()
+        self.menuBarPinnedDevice = MenuBarDevicePin.load()
 
         alertEngine.onPresentAlert = { [weak self] payload in
             Task { @MainActor in
@@ -116,9 +133,16 @@ public final class AppCoordinator {
         }
 
         scheduleFastTimer()
+
+        GameControllerMonitor.shared.onChange = { [weak self] in
+            self?.refreshDevices(detailed: false)
+        }
+        GameControllerMonitor.shared.start()
+        store.start()
     }
 
     public func stop() {
+        GameControllerMonitor.shared.stop()
         batteryReader.stopPowerSourceNotifications()
         fastTimer?.invalidate()
         energyTabTimer?.invalidate()
@@ -198,6 +222,7 @@ public final class AppCoordinator {
         chargeLimit.evaluate(snapshot: snap)
         lastChargeLimitEvalAt = Date()
         alertEngine.evaluate(battery: snap, devices: devices)
+        BatteryHealthHistoryStore.shared.recordIfNeeded(snap)
         onMenuBarNeedsRedraw?()
         publishSnapshot(force: false)
     }
@@ -209,6 +234,13 @@ public final class AppCoordinator {
 
     private func sampleEnergy() {
         lastEnergySampleAt = Date()
+        #if MAS
+        SystemPowerHistoryStore.shared.record(watts: latestBattery.systemLoadWatts, percentage: latestBattery.percentage)
+        if popoverVisible && visibleTabIsEnergy {
+            systemPowerSeries = SystemPowerHistoryStore.shared.series(hours: 24 * 7)
+        }
+        return
+        #else
         // While closed nothing shows per-app samples, so only record history.
         let samples = energyMonitor.sample(
             systemLoadWatts: latestBattery.systemLoadWatts,
@@ -218,6 +250,7 @@ public final class AppCoordinator {
         if popoverVisible {
             energyApps = samples
         }
+        #endif
     }
 
     public func refreshDevices() {
@@ -228,13 +261,15 @@ public final class AppCoordinator {
         guard !deviceScanInFlight else { return }
         deviceScanInFlight = true
         let currentBattery = self.latestBattery
+        let controllers = GameControllerMonitor.shared.currentControllers()
         Task {
-            let result = await deviceMonitor.scanDevices(macBattery: currentBattery, includeDetailedScans: detailed)
+            let result = await deviceMonitor.scanDevices(macBattery: currentBattery, includeDetailedScans: detailed, controllers: controllers)
             self.deviceScanInFlight = false
             self.lastDeviceScanWasDetailed = detailed
             if result.devices != self.devices {
                 self.devices = result.devices
                 self.alertEngine.evaluate(battery: self.latestBattery, devices: result.devices)
+                self.onMenuBarNeedsRedraw?()
             }
             if detailed {
                 self.wirediOSStatus = result.wirediOSStatus
@@ -261,13 +296,13 @@ public final class AppCoordinator {
     }
 
     /// Writes the shared widget snapshot and reloads widgets only when something
-    /// a widget displays changed, or every five minutes as a safety net.
+    /// a widget displays changed. No periodic rewrites: the widget reads the Mac
+    /// battery live from IOKit on each of its own timeline fetches.
     private func publishSnapshot(force: Bool) {
         let now = Date()
         let signature = widgetSignature
         let changed = signature != lastWidgetSignature
-        let stale = now.timeIntervalSince(lastSnapshotSaveAt) >= Self.widgetReloadInterval
-        guard force || changed || stale else { return }
+        guard force || changed else { return }
         let payload = SharedChargeBarPayload(
             battery: latestBattery,
             devices: devices,
@@ -286,7 +321,11 @@ public final class AppCoordinator {
     public func popoverDidOpen() {
         popoverVisible = true
         battery = latestBattery
+        #if MAS
+        systemPowerSeries = SystemPowerHistoryStore.shared.series(hours: 24 * 7)
+        #else
         energyApps = energyMonitor.sample(systemLoadWatts: latestBattery.systemLoadWatts, limit: 12)
+        #endif
         lastEnergySampleAt = Date()
         refreshFull()
         refreshDevices(detailed: true)
@@ -306,11 +345,22 @@ public final class AppCoordinator {
         energyTabTimer = nil
         // Energy history is only displayed in the popover. Save it and free it until needed.
         energyMonitor.releaseHistoryWhileIdle()
+        if !healthHistory.isEmpty {
+            healthHistory = []
+        }
+        #if MAS
+        SystemPowerHistoryStore.shared.persist()
+        #endif
     }
 
-    public func setVisibleTab(isEnergy: Bool, isDevices: Bool) {
+    public func setVisibleTab(isEnergy: Bool, isDevices: Bool, isBattery: Bool = false) {
         visibleTabIsEnergy = isEnergy
         visibleTabIsDevices = isDevices
+        if isBattery && popoverVisible {
+            healthHistory = BatteryHealthHistoryStore.shared.loadRecords()
+        } else if !healthHistory.isEmpty && !isBattery {
+            healthHistory = []
+        }
         lastTabIsEnergy = isEnergy
         lastTabIsDevices = isDevices
         if popoverVisible && isDevices && !lastDeviceScanWasDetailed {
