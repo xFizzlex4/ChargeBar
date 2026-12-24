@@ -27,11 +27,38 @@ public enum GameControllerClassifier {
     public static let sonyVendor = 0x054C
     public static let microsoftVendor = 0x045E
     public static let nintendoVendor = 0x057E
+    public static let eightBitDoVendor = 0x2DC8
+    public static let gameSirVendor = 0x3537
+    public static let steelSeriesVendor = 0x1038
+    public static let steelSeriesLegacyVendor = 0x0111
+
+    public static let knownVendors: Set<Int> = [
+        sonyVendor, microsoftVendor, nintendoVendor,
+        eightBitDoVendor, gameSirVendor, steelSeriesVendor, steelSeriesLegacyVendor
+    ]
 
     /// Maps a controller to a device category and a clean model name.
     public static func classify(productCategory: String?, vendorName: String?, vendorID: Int?, productID: Int?) -> (DeviceCategory, String)? {
         let pc = (productCategory ?? "").lowercased()
         let vn = (vendorName ?? "").lowercased()
+
+        // Explicit third-party controllers (VID/PID or unambiguous model name only;
+        // never match generic "Wireless Controller" or "Pro Controller" so Sony/Nintendo pads stay exact).
+        if (vendorID == eightBitDoVendor && productID == 0x6009) || pc.contains("8bitdo pro 3") || vn.contains("8bitdo pro 3") {
+            return (.eightBitDoPro3, "8BitDo Pro 3")
+        }
+        if (vendorID == eightBitDoVendor && (productID == 0x6003 || productID == 0x6006 || productID == 0x6103)) || pc.contains("8bitdo pro 2") || vn.contains("8bitdo pro 2") {
+            return (.eightBitDoPro2, "8BitDo Pro 2")
+        }
+        if (vendorID == eightBitDoVendor && (productID == 0x6001 || productID == 0x6101)) || pc.contains("sn30 pro") || vn.contains("sn30 pro") {
+            return (.eightBitDoSN30Pro, "8BitDo SN30 Pro")
+        }
+        if (vendorID == gameSirVendor && productID == 0x1041) || pc.contains("nova lite") || vn.contains("nova lite") {
+            return (.gameSirNovaLite, "GameSir Nova Lite")
+        }
+        if ((vendorID == steelSeriesVendor || vendorID == steelSeriesLegacyVendor) && productID == 0x1420) || pc.contains("nimbus+") || vn.contains("nimbus+") || pc.contains("nimbus plus") || vn.contains("nimbus plus") {
+            return (.steelSeriesNimbusPlus, "SteelSeries Nimbus+")
+        }
 
         if productID == 0x0DF2 || pc.contains("dualsense edge") || vn.contains("dualsense edge") {
             return (.playstationController, "DualSense Edge")
@@ -192,7 +219,7 @@ public final class GameControllerMonitor {
             let vid = (props["VendorID"] as? NSNumber)?.intValue
             let pid = (props["ProductID"] as? NSNumber)?.intValue
             let product = props["Product"] as? String
-            guard let vid, [GameControllerClassifier.sonyVendor, GameControllerClassifier.microsoftVendor, GameControllerClassifier.nintendoVendor].contains(vid)
+            guard let vid, GameControllerClassifier.knownVendors.contains(vid)
                     || (product ?? "").lowercased().contains("controller") else { continue }
             // Only trust entries backed by Apple's Game Controller driver. Virtual gamepads
             // (for example "GamePad-1" created by game launchers) share Microsoft's vendor ID
@@ -251,7 +278,7 @@ public final class GameControllerMonitor {
                       let props = ref?.takeRetainedValue() as? [String: Any] else { continue }
                 let vid = (props["VendorID"] as? NSNumber)?.intValue
                 let pid = (props["ProductID"] as? NSNumber)?.intValue
-                guard let vid, [GameControllerClassifier.sonyVendor, GameControllerClassifier.microsoftVendor, GameControllerClassifier.nintendoVendor].contains(vid) else { continue }
+                guard let vid, GameControllerClassifier.knownVendors.contains(vid) else { continue }
                 guard let pct = (props["BatteryPercent"] as? NSNumber)?.intValue else { continue }
                 let product = props["Product"] as? String
                 guard let (category, model) = GameControllerClassifier.classify(productCategory: nil, vendorName: product, vendorID: vid, productID: pid) else { continue }

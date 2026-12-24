@@ -101,8 +101,8 @@ enum ScreenshotRenderer {
         c.devices = [
             DeviceBattery(
                 id: "demo-mouse",
-                name: "Magic Mouse",
-                category: .mouse,
+                name: "MX Master 4",
+                category: .logitechMXMaster4,
                 percentage: 41,
                 isCharging: false,
                 isConnected: true,

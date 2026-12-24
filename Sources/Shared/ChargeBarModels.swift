@@ -143,6 +143,33 @@ public enum DeviceCategory: String, Codable, CaseIterable, Sendable {
     case xboxController
     case gameController
     case razerBasilisk
+    // Bluetooth Keyboards
+    case logitechMXKeysS
+    case logitechMXMechanicalMini
+    case keychronK2
+    case nuphyAir75V3
+    case logitechMXKeysMini
+    // Bluetooth Mice
+    case logitechMXMaster4
+    case logitechMXAnywhere3S
+    case logitechPebbleMouse2
+    case logitechLift
+    case keychronM3Mini
+    // Bluetooth Gaming Controllers
+    case eightBitDoPro3
+    case eightBitDoPro2
+    case eightBitDoSN30Pro
+    case gameSirNovaLite
+    case steelSeriesNimbusPlus
+    // Apple / Mac Keyboards & Mice
+    case appleWirelessKeyboardA1016
+    case appleWirelessKeyboardA1255
+    case magicKeyboardLightning
+    case magicKeyboardNumpad
+    case magicKeyboardLock
+    case magicKeyboardTouchID
+    case magicKeyboardTouchIDNumpad
+    case appleMightyMouse
 
     public var sfSymbol: String {
         switch self {
@@ -151,15 +178,26 @@ public enum DeviceCategory: String, Codable, CaseIterable, Sendable {
         case .airPodsCase: return "airpodspro.chargingcase.wireless"
         case .iPhone: return "iphone"
         case .iPad: return "ipad"
-        case .mouse: return "magicmouse"
-        case .keyboard: return "keyboard"
+        case .mouse, .razerBasilisk,
+             .logitechMXMaster4, .logitechMXAnywhere3S, .logitechPebbleMouse2,
+             .logitechLift, .keychronM3Mini, .appleMightyMouse:
+            return "magicmouse"
+        case .keyboard,
+             .logitechMXKeysS, .logitechMXMechanicalMini, .keychronK2,
+             .nuphyAir75V3, .logitechMXKeysMini,
+             .appleWirelessKeyboardA1016, .appleWirelessKeyboardA1255,
+             .magicKeyboardLightning, .magicKeyboardNumpad, .magicKeyboardLock,
+             .magicKeyboardTouchID, .magicKeyboardTouchIDNumpad:
+            return "keyboard"
         case .trackpad: return "trackpad"
         case .beats: return "beats.headphones"
-        case .controller, .gameController: return "gamecontroller.fill"
+        case .controller, .gameController,
+             .eightBitDoPro3, .eightBitDoPro2, .eightBitDoSN30Pro,
+             .gameSirNovaLite, .steelSeriesNimbusPlus:
+            return "gamecontroller.fill"
         case .playstationController: return "playstation.logo"
         case .xboxController: return "xbox.logo"
         case .watch: return "applewatch"
-        case .razerBasilisk: return "magicmouse"
         case .other: return "bolt.batteryblock"
         }
     }
@@ -244,7 +282,10 @@ public struct DeviceBattery: Codable, Equatable, Identifiable, Sendable {
 
     public var isGameController: Bool {
         switch category {
-        case .controller, .playstationController, .xboxController, .gameController: return true
+        case .controller, .playstationController, .xboxController, .gameController,
+             .eightBitDoPro3, .eightBitDoPro2, .eightBitDoSN30Pro,
+             .gameSirNovaLite, .steelSeriesNimbusPlus:
+            return true
         default: return false
         }
     }

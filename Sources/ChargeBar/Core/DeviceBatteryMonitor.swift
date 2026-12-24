@@ -57,7 +57,7 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                         if bt.percentage >= 0 {
                             existing.percentage = bt.percentage
                         }
-                        if existing.category == .other {
+                        if self.isMoreSpecific(bt.category, than: existing.category) {
                             existing.category = bt.category
                         }
                         // pmset only lists accessories that are present, so a merged accps
@@ -85,10 +85,10 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                 for h in hidDevices {
                     let normH = self.normalizeName(h.name)
                     if let key = byName.first(where: { $0.key != "mac-internal" && self.normalizeName($0.value.name) == normH })?.key {
-                        // Keep the existing entry, but take a Basilisk category and fill in a
-                        // missing battery reading from the HID service.
+                        // Keep the existing entry, but upgrade to a more specific peripheral
+                        // category and fill in a missing battery reading from the HID service.
                         var existing = byName[key]!
-                        if h.category == .razerBasilisk { existing.category = .razerBasilisk }
+                        if self.isMoreSpecific(h.category, than: existing.category) { existing.category = h.category }
                         if existing.percentage <= 0 && h.percentage > 0 { existing.percentage = h.percentage }
                         byName[key] = existing
                     } else {
@@ -209,21 +209,97 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
         return Int(s, radix: 16)
     }
 
-    private func categorize(_ name: String) -> DeviceCategory {
+    private func isMoreSpecific(_ candidate: DeviceCategory, than current: DeviceCategory) -> Bool {
+        if current == .other && candidate != .other { return true }
+        if candidate.usesCustomGlyph && !current.usesCustomGlyph { return true }
+        return false
+    }
+
+    private func categorize(_ name: String, vendorID: Int? = nil, productID: Int? = nil) -> DeviceCategory {
         let lower = name.lowercased()
+
+        // 1. Exact VID/PID classification first (works even when the user renamed the device).
+        if let vid = vendorID, let pid = productID {
+            switch (vid, pid) {
+            case (0x068E, 0x00BA): return .razerBasilisk
+            // Logitech Bluetooth Keyboards
+            case (0x046D, 0xB378), (0x046D, 0xB380), (0x046D, 0xB37C): return .logitechMXKeysS
+            case (0x046D, 0xB367), (0x046D, 0xB36D): return .logitechMXMechanicalMini
+            case (0x046D, 0xB369), (0x046D, 0xB36A), (0x046D, 0xB36E): return .logitechMXKeysMini
+            // Logitech Bluetooth Mice
+            case (0x046D, 0xB042), (0x046D, 0xB048): return .logitechMXMaster4
+            case (0x046D, 0xB037), (0x046D, 0xB038): return .logitechMXAnywhere3S
+            case (0x046D, 0xB036): return .logitechPebbleMouse2
+            case (0x046D, 0xB031), (0x046D, 0xB033): return .logitechLift
+            // NuPhy & Keychron
+            case (0x19F5, 0x1028), (0x19F5, 0x102A), (0x19F5, 0x3245): return .nuphyAir75V3
+            case (0x3434, 0xD036): return .keychronM3Mini
+            // Third-party Bluetooth Gaming Controllers
+            case (0x2DC8, 0x6009): return .eightBitDoPro3
+            case (0x2DC8, 0x6003), (0x2DC8, 0x6006), (0x2DC8, 0x6103): return .eightBitDoPro2
+            case (0x2DC8, 0x6001), (0x2DC8, 0x6101): return .eightBitDoSN30Pro
+            case (0x3537, 0x1041): return .gameSirNovaLite
+            case (0x1038, 0x1420), (0x0111, 0x1420): return .steelSeriesNimbusPlus
+            // Apple / Mac Keyboards & Mice (BT SIG 0x004C and USB-IF 0x05AC)
+            case (0x05AC, 0x022C), (0x05AC, 0x022D), (0x05AC, 0x022E),
+                 (0x05AC, 0x0239), (0x05AC, 0x023A), (0x05AC, 0x023B),
+                 (0x05AC, 0x0255), (0x05AC, 0x0256), (0x05AC, 0x0257):
+                return .appleWirelessKeyboardA1255
+            case (0x004C, 0x0267), (0x05AC, 0x0267): return .magicKeyboardLightning
+            case (0x004C, 0x026C), (0x05AC, 0x026C): return .magicKeyboardNumpad
+            case (0x004C, 0x029C), (0x004C, 0x0320), (0x05AC, 0x029C), (0x05AC, 0x0320):
+                return .magicKeyboardLock
+            case (0x004C, 0x029A), (0x004C, 0x0321), (0x05AC, 0x029A), (0x05AC, 0x0321):
+                return .magicKeyboardTouchID
+            case (0x004C, 0x029F), (0x004C, 0x0322), (0x05AC, 0x029F), (0x05AC, 0x0322):
+                return .magicKeyboardTouchIDNumpad
+            case (0x05AC, 0x030C): return .appleMightyMouse
+            case (0x05AC, 0x030D), (0x004C, 0x0269), (0x004C, 0x0323): return .mouse
+            default: break
+            }
+        }
+
+        // 2. Name-based specific peripheral matches
         if lower.contains("airpods") && lower.contains("case") { return .airPodsCase }
         if lower.contains("airpods") { return .airPods }
         if lower.contains("beats") { return .beats }
         if lower.contains("iphone") { return .iPhone }
         if lower.contains("ipad") { return .iPad }
+
+        // Mice
         // macOS reports the Basilisk V3 X HyperSpeed over Bluetooth LE as "BSK V3 X HS".
         if lower.contains("basilisk") || lower.contains("bsk v3") || lower.hasPrefix("bsk ") { return .razerBasilisk }
-        if lower.contains("mouse") { return .mouse }
-        if lower.contains("keyboard") { return .keyboard }
-        if lower.contains("trackpad") { return .trackpad }
+        if lower.contains("mx master 4") { return .logitechMXMaster4 }
+        if lower.contains("mx anywhere 3s") { return .logitechMXAnywhere3S }
+        if lower.contains("m350s") || lower.contains("pebble mouse 2") { return .logitechPebbleMouse2 }
+        if (vendorID == 0x046D && lower.contains("lift")) || lower == "lift" || lower.hasPrefix("lift ") || lower.hasSuffix(" lift") || lower.contains(" lift ") {
+            return .logitechLift
+        }
+        if lower.contains("m3 mini") { return .keychronM3Mini }
+        if lower.contains("mighty mouse") { return .appleMightyMouse }
+
+        // Keyboards
+        if lower.contains("mx keys s") { return .logitechMXKeysS }
+        if lower.contains("mx mechanical mini") { return .logitechMXMechanicalMini }
+        if lower.contains("keychron k2") { return .keychronK2 }
+        if lower.contains("air75") { return .nuphyAir75V3 }
+        if lower.contains("mx keys mini") { return .logitechMXKeysMini }
+        if lower == "apple wireless keyboard" || lower.contains("apple wireless keyboard") { return .appleWirelessKeyboardA1016 }
+
+        // Gaming controllers (explicit model names only so mode-spoofed pads never misclassify Sony/Nintendo)
+        if lower.contains("8bitdo pro 3") { return .eightBitDoPro3 }
+        if lower.contains("8bitdo pro 2") { return .eightBitDoPro2 }
+        if lower.contains("sn30 pro") { return .eightBitDoSN30Pro }
+        if lower.contains("nova lite") { return .gameSirNovaLite }
+        if lower.contains("nimbus+") || lower.contains("nimbus plus") { return .steelSeriesNimbusPlus }
         if lower.contains("dualsense") || lower.contains("dualshock") { return .playstationController }
         if lower.contains("xbox") { return .xboxController }
         if lower.contains("controller") || lower.contains("joy-con") || lower.contains("gamepad") { return .gameController }
+
+        // Generic fallbacks
+        if lower.contains("mouse") { return .mouse }
+        if lower.contains("keyboard") { return .keyboard }
+        if lower.contains("trackpad") { return .trackpad }
         if lower.contains("watch") { return .watch }
         return .other
     }
@@ -312,14 +388,9 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                         }
 
                         let primaryPct = mainPct ?? [leftPct, rightPct, casePct].compactMap { $0 }.min() ?? 0
-                        var cat = categorize(deviceName)
-                        // Renamed mice lose the model name, so fall back to the IDs this mouse
-                        // reports: Bluetooth SIG company ID 0x068E (Razer Inc.), product 0x00BA.
-                        if cat == .other || cat == .mouse,
-                           Self.hexID(props["device_vendorID"]) == 0x068E,
-                           Self.hexID(props["device_productID"]) == 0x00BA {
-                            cat = .razerBasilisk
-                        }
+                        let vid = Self.hexID(props["device_vendorID"])
+                        let pid = Self.hexID(props["device_productID"])
+                        let cat = categorize(deviceName, vendorID: vid, productID: pid)
                         devices.append(DeviceBattery(
                             id: "bt-\(normalizeName(deviceName))",
                             name: deviceName,
@@ -363,7 +434,9 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
             guard let pctNum = (props["BatteryPercent"] as? NSNumber) ?? (props["BatteryPercentSingle"] as? NSNumber) else { continue }
             let pct = pctNum.intValue
             let name = (props["Product"] as? String) ?? "HID Device"
-            let cat = categorize(name)
+            let vid = (props["VendorID"] as? NSNumber)?.intValue
+            let pid = (props["ProductID"] as? NSNumber)?.intValue
+            let cat = categorize(name, vendorID: vid, productID: pid)
             devices.append(DeviceBattery(
                 id: "hid-\(normalizeName(name))",
                 name: name,

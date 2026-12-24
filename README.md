@@ -25,6 +25,16 @@ Besides plans to support a wide range of mice, controllers, and keyboards, Charg
   </tr>
 </table>
 
+## What's New in 0.9.5
+
+* **23 new custom peripheral icons (24 total).** Added crisp monochrome vector icons for popular Bluetooth keyboards, mice, gaming controllers, and Apple Mac keyboards and mice across the Devices tab, menu bar pinning, alerts, and desktop widgets:
+  * **Keyboards:** Logitech MX Keys S, Logitech MX Mechanical Mini, Keychron K2 (Max / HE), NuPhy Air75 V3, and Logitech MX Keys Mini.
+  * **Mice:** Logitech MX Master 4, Logitech MX Anywhere 3S, Logitech Pebble Mouse 2 M350s, Logitech Lift, and Keychron M3 Mini (alongside the Razer Basilisk V3 X HyperSpeed and native Magic Mouse icon).
+  * **Controllers:** 8BitDo Pro 3, 8BitDo Pro 2, 8BitDo SN30 Pro, GameSir Nova Lite, and SteelSeries Nimbus+ (alongside DualSense, DualSense Edge, DualShock 4, Xbox Wireless, Xbox Elite Series 2, Switch Pro, and Joy-Con).
+  * **Apple and Mac Keyboards & Mice:** Apple Wireless Keyboard (A1016 and A1255/A1314), Magic Keyboard (Lightning A1644, Numeric Keypad A1843, Lock Key A2450/A3203, Touch ID A2449/A3118, Touch ID & Numeric Keypad A2520/A3119), and Apple Wireless Mighty Mouse (A1197).
+* **VID/PID + Bluetooth name detection.** Peripherals match by USB/Bluetooth vendor and product IDs as well as advertised name, so renamed devices still keep their exact model icon, while generic third-party controller names never misclassify Sony or Nintendo controllers.
+* **Updated screenshots.** Refreshed all app screenshots to reflect the current Charge Care, Power Flow, Energy Mode, Notch-blended alert, and Connected Devices views.
+
 ## What's New in 0.9.0
 
 * **Native macOS charge control and multi-generation Mac support.** On newer Apple Silicon Macs running macOS 27 and later, ChargeBar talks directly to Apple's built-in Manual Charge Limit (`PowerUISmartChargeClient`) for 80% to 95% holds and one-click Top Up to 100%, with no helper required. On older Apple Silicon and Intel Macs, the optional privileged helper probes and picks the right SMC backend automatically (`CHTE`, `CH0B`/`CH0C`, or Intel `BCLM`, plus `CHIE`/`CH0I` for adapter cutoff and `ACLC` for MagSafe LED), retries failed commands, and restores safe charging defaults on quit so a Mac is never left stranded at a hold.
@@ -85,7 +95,7 @@ Besides plans to support a wide range of mice, controllers, and keyboards, Charg
 * Nothing is installed to the system until you explicitly enable the helper from the Care tab and approve it in System Settings.
 
 **Connected Devices**
-* Tracks connected Mac, AirPods (with Left, Right, and Case breakdown), Magic Mouse, Magic Keyboard, Magic Trackpad, Razer Basilisk V3 X HyperSpeed, Beats, iPhone/iPad, and game controllers (DualSense, DualSense Edge, DualShock 4, Xbox Wireless, Xbox Elite Series 2, Switch Pro), sorted by lowest charge first.
+* Tracks connected Mac, AirPods (with Left, Right, and Case breakdown), Beats, iPhone/iPad, Apple keyboards, mice, and trackpads (every Magic Keyboard model, Apple Wireless Keyboard, Mighty Mouse, Magic Mouse, Magic Trackpad), popular Bluetooth keyboards and mice (Logitech MX Keys S, MX Mechanical Mini, MX Keys Mini, Keychron K2, NuPhy Air75 V3, Logitech MX Master 4, MX Anywhere 3S, Pebble Mouse 2 M350s, Lift, Keychron M3 Mini, Razer Basilisk V3 X HyperSpeed), and gaming controllers (DualSense, DualSense Edge, DualShock 4, Xbox Wireless, Xbox Elite Series 2, Switch Pro, Joy-Con, 8BitDo Pro 3, 8BitDo Pro 2, 8BitDo SN30 Pro, GameSir Nova Lite, SteelSeries Nimbus+), sorted by lowest charge first.
 * Per-device low battery and full charge alert thresholds, plus menu bar pinning for any connected device or the lowest-charge device.
 * When an iPhone or iPad is connected over USB and `libimobiledevice` is installed, ChargeBar also shows its real battery health, cycle count, temperature, and mAh capacity.
 

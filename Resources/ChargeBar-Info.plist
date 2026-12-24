@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.9.0</string>
+	<string>0.9.5</string>
 	<key>CFBundleVersion</key>
-	<string>19</string>
+	<string>20</string>
 	<key>ChargeBarAppGroup</key>
 	<string>$(TeamIdentifierPrefix)group.app.chargebar.mac</string>
 	<key>LSMinimumSystemVersion</key>

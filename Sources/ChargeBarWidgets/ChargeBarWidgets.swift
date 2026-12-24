@@ -411,14 +411,33 @@ extension DeviceBattery {
         case .mac: return "MacBook"
         case .airPods: return name.localizedCaseInsensitiveContains("max") ? "AirPods Max" : "AirPods"
         case .trackpad: return "Trackpad"
-        case .keyboard: return "Keyboard"
+        case .keyboard, .appleWirelessKeyboardA1016, .appleWirelessKeyboardA1255,
+             .magicKeyboardLightning, .magicKeyboardNumpad, .magicKeyboardLock,
+             .magicKeyboardTouchID, .magicKeyboardTouchIDNumpad:
+            return "Keyboard"
+        case .logitechMXKeysS: return "MX Keys S"
+        case .logitechMXMechanicalMini: return "MX Mech Mini"
+        case .keychronK2: return "Keychron K2"
+        case .nuphyAir75V3: return "Air75 V3"
+        case .logitechMXKeysMini: return "MX Keys Mini"
         case .mouse: return "Mouse"
         case .razerBasilisk: return "Basilisk"
+        case .logitechMXMaster4: return "MX Master 4"
+        case .logitechMXAnywhere3S: return "MX Anywhere 3S"
+        case .logitechPebbleMouse2: return "Pebble M350s"
+        case .logitechLift: return "Lift"
+        case .keychronM3Mini: return "M3 Mini"
+        case .appleMightyMouse: return "Mighty Mouse"
         case .iPhone: return "iPhone"
         case .iPad: return "iPad"
         case .watch: return "Watch"
         case .playstationController: return name.localizedCaseInsensitiveContains("edge") ? "DualSense Edge" : (name.localizedCaseInsensitiveContains("dualshock") ? "DualShock 4" : "DualSense")
         case .xboxController: return name.localizedCaseInsensitiveContains("elite") ? "Xbox Elite" : "Xbox"
+        case .eightBitDoPro3: return "8BitDo Pro 3"
+        case .eightBitDoPro2: return "8BitDo Pro 2"
+        case .eightBitDoSN30Pro: return "SN30 Pro"
+        case .gameSirNovaLite: return "Nova Lite"
+        case .steelSeriesNimbusPlus: return "Nimbus+"
         case .controller, .gameController: return "Controller"
         default:
             let trimmed = name.replacingOccurrences(of: "Magic ", with: "")
@@ -433,8 +452,19 @@ extension DeviceBattery {
         case .watch: return 2
         case .iPhone: return 3
         case .iPad: return 4
-        case .trackpad, .mouse, .keyboard: return 5
-        case .controller, .playstationController, .xboxController, .gameController: return 6
+        case .trackpad, .mouse, .keyboard, .razerBasilisk,
+             .logitechMXKeysS, .logitechMXMechanicalMini, .keychronK2,
+             .nuphyAir75V3, .logitechMXKeysMini,
+             .logitechMXMaster4, .logitechMXAnywhere3S, .logitechPebbleMouse2,
+             .logitechLift, .keychronM3Mini,
+             .appleWirelessKeyboardA1016, .appleWirelessKeyboardA1255,
+             .magicKeyboardLightning, .magicKeyboardNumpad, .magicKeyboardLock,
+             .magicKeyboardTouchID, .magicKeyboardTouchIDNumpad, .appleMightyMouse:
+            return 5
+        case .controller, .playstationController, .xboxController, .gameController,
+             .eightBitDoPro3, .eightBitDoPro2, .eightBitDoSN30Pro,
+             .gameSirNovaLite, .steelSeriesNimbusPlus:
+            return 6
         default: return 7
         }
     }
