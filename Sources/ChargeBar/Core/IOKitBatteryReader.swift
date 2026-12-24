@@ -158,7 +158,6 @@ public final class ReadOnlySMCReader {
     }
     private static let fltTypeCode: UInt32 = 0x666C7420 // "flt "
     private static let pstrKeyCode: UInt32 = 0x50535452 // "PSTR"
-    private var keyInfoCache: [UInt32: CachedKeyInfo] = [:]
     private var cachedPSTRInfo: CachedKeyInfo?
 
     /// Ultra-fast zero-allocation read of SMC "PSTR" (system total power in watts).
@@ -194,42 +193,6 @@ public final class ReadOnlySMCReader {
         return value
     }
 
-    /// Reads a 4-byte "flt " SMC key (for example PSTR, system total power in watts).
-    /// Key info is cached so each read costs a single SMC call after the first.
-    public func readFloatKey(_ key: String) -> Double? {
-        guard connection != 0 else { return nil }
-        let code = fourCharCode(key)
-
-        let info: CachedKeyInfo
-        if let cached = keyInfoCache[code] {
-            info = cached
-        } else {
-            var infoInput = SMCKeyData()
-            infoInput.key = code
-            infoInput.data8 = Self.kSMCCmdReadKeyInfo
-            let (kr, infoOut) = callSMC(&infoInput)
-            guard kr == kIOReturnSuccess, infoOut.result == 0, infoOut.keyInfo.dataSize > 0 else { return nil }
-            info = CachedKeyInfo(dataSize: infoOut.keyInfo.dataSize, dataType: infoOut.keyInfo.dataType)
-            keyInfoCache[code] = info
-        }
-        guard info.dataType == Self.fltTypeCode, info.dataSize >= 4 else { return nil }
-
-        var readInput = SMCKeyData()
-        readInput.key = code
-        readInput.keyInfo.dataSize = info.dataSize
-        readInput.data8 = Self.kSMCCmdReadBytes
-        let (kr2, readOut) = callSMC(&readInput)
-        guard kr2 == kIOReturnSuccess, readOut.result == 0 else { return nil }
-
-        let bits = UInt32(readOut.bytes.0)
-            | (UInt32(readOut.bytes.1) << 8)
-            | (UInt32(readOut.bytes.2) << 16)
-            | (UInt32(readOut.bytes.3) << 24)
-        let value = Double(Float(bitPattern: bits))
-        guard value.isFinite, value >= 0, value < 1000 else { return nil }
-        return value
-    }
-
     public func readBatteryTemperatureCelsius() -> Double? {
         let keys = ["TB0T", "TB1T", "TB2T"]
         let readings = keys.compactMap { readTemperatureCelsius(key: $0) }
@@ -241,16 +204,6 @@ public final class ReadOnlySMCReader {
 #endif
 
 // MARK: - IOKit AppleSmartBattery Reader
-
-/// Small, cheap reading used by the fast menu bar timer.
-public struct LivePowerReading: Equatable, Sendable {
-    public var percentage: Int
-    public var isCharging: Bool
-    public var isPluggedIn: Bool
-    public var fullyCharged: Bool
-    public var systemLoadWatts: Double
-    public var batteryPowerWatts: Double
-}
 
 public final class IOKitBatteryReader {
     #if !MAS
@@ -335,81 +288,6 @@ public final class IOKitBatteryReader {
             return props
         }
         return nil
-    }
-
-    /// Fast path: one registry property read plus one SMC PSTR read. No subprocesses.
-    public func readLivePower() -> LivePowerReading? {
-        var service = batteryRegistryEntry()
-        guard service != 0 else { return nil }
-        var props = registryProperties(service)
-        if props == nil {
-            // Battery entry may have been re-published; look it up again once.
-            IOObjectRelease(service)
-            batteryService = 0
-            service = batteryRegistryEntry()
-            guard service != 0 else { return nil }
-            props = registryProperties(service)
-        }
-        guard let props else { return nil }
-
-        let batteryData = props["BatteryData"] as? [String: Any] ?? [:]
-        let powerTelemetry = props["PowerTelemetryData"] as? [String: Any] ?? [:]
-
-        func intVal(_ dict: [String: Any], _ key: String) -> Int? {
-            if let num = dict[key] as? NSNumber {
-                return Int(Int64(bitPattern: num.uint64Value))
-            }
-            return nil
-        }
-        func boolVal(_ dict: [String: Any], _ key: String) -> Bool {
-            if let b = dict[key] as? Bool { return b }
-            if let n = dict[key] as? NSNumber { return n.intValue != 0 }
-            return false
-        }
-
-        let currentCap = intVal(props, "CurrentCapacity") ?? intVal(batteryData, "CurrentCapacity") ?? 0
-        let maxCap = max(1, intVal(props, "MaxCapacity") ?? intVal(batteryData, "MaxCapacity") ?? 100)
-        let percentage = min(100, max(0, maxCap == 100 ? currentCap : Int((Double(currentCap) / Double(maxCap)) * 100.0)))
-        let isCharging = boolVal(props, "IsCharging")
-        let isPluggedIn = boolVal(props, "ExternalConnected") || boolVal(props, "AppleRawExternalConnected")
-        let fullyCharged = boolVal(props, "FullyCharged")
-
-        let voltageMV = intVal(props, "Voltage") ?? 0
-        let amperageMA = intVal(props, "InstantAmperage") ?? intVal(props, "Amperage") ?? 0
-        let batteryPowerMW = intVal(powerTelemetry, "BatteryPower") ?? intVal(batteryData, "BatteryPower")
-        let batteryPowerWatts: Double
-        if let bp = batteryPowerMW, abs(bp) < 500_000 {
-            let w = Double(bp) / 1000.0
-            batteryPowerWatts = amperageMA < 0 && w > 0 ? -w : w
-        } else {
-            batteryPowerWatts = (Double(voltageMV) * Double(amperageMA)) / 1_000_000.0
-        }
-
-        let watts: Double
-        #if !MAS
-        if let pstr = readSystemPowerWatts() {
-            watts = pstr
-        } else if let sl = intVal(powerTelemetry, "SystemLoad"), sl >= 0, sl < 500_000 {
-            watts = Double(sl) / 1000.0
-        } else {
-            watts = abs(batteryPowerWatts)
-        }
-        #else
-        if let sl = intVal(powerTelemetry, "SystemLoad"), sl > 0, sl < 500_000 {
-            watts = Double(sl) / 1000.0
-        } else {
-            watts = abs(batteryPowerWatts)
-        }
-        #endif
-
-        return LivePowerReading(
-            percentage: percentage,
-            isCharging: isCharging,
-            isPluggedIn: isPluggedIn,
-            fullyCharged: fullyCharged,
-            systemLoadWatts: watts,
-            batteryPowerWatts: batteryPowerWatts
-        )
     }
 
     public func readSnapshot() -> BatterySnapshot {
@@ -523,13 +401,20 @@ public final class IOKitBatteryReader {
         // Temperature: try AppleSmartBattery first, then AppleSMC TB0T/TB1T/TB2T
         var tempC: Double? = nil
         if let rawTemp = intVal(props, "VirtualTemperature") ?? intVal(props, "Temperature") ?? intVal(batteryData, "Temperature") {
-            let asCentiC = Double(rawTemp) / 100.0
-            if asCentiC > 0.0 && asCentiC < 95.0 {
-                tempC = asCentiC
+            if rawTemp > 10_000 {
+                let asCentiK = (Double(rawTemp) / 100.0) - 273.15
+                if (-20.0...120.0).contains(asCentiK) {
+                    tempC = asCentiK
+                }
             } else {
-                let asDeciK = (Double(rawTemp) / 10.0) - 273.15
-                if asDeciK > 0.0 && asDeciK < 95.0 {
-                    tempC = asDeciK
+                let asCentiC = Double(rawTemp) / 100.0
+                if asCentiC > 0.0 && asCentiC < 95.0 {
+                    tempC = asCentiC
+                } else {
+                    let asDeciK = (Double(rawTemp) / 10.0) - 273.15
+                    if asDeciK > 0.0 && asDeciK < 95.0 {
+                        tempC = asDeciK
+                    }
                 }
             }
         }

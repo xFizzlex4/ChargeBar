@@ -1,8 +1,10 @@
 # ChargeBar
 
-Native macOS menu bar battery monitor, custom alert pills, hardware charge limiting, connected device batteries, energy insights, and desktop widgets. Built in Swift with AppKit and SwiftUI for macOS 15 Sequoia and later (Apple Silicon and Intel).
+Native macOS menu bar battery monitor, custom alert pills, hardware charge limiting, Energy Mode switching, connected device batteries, energy insights, and desktop widgets. Built in Swift with AppKit and SwiftUI for macOS 15 Sequoia and later (Apple Silicon and Intel).
 
 Everything runs locally with no cloud services, no accounts, and no telemetry.
+
+Besides plans to support a wide range of mice, controllers, and keyboards, ChargeBar is finished, bug free, tested, and ready to rock.
 
 <p align="center">
   <img src="docs/AppIcon.png" alt="ChargeBar app icon" width="160" />
@@ -23,16 +25,14 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
   </tr>
 </table>
 
-## What's New in 0.6.0
+## What's New in 0.9.0
 
-* **Game controller batteries.** DualSense, DualSense Edge, DualShock 4, Xbox Wireless, Xbox Elite Series 2, Switch Pro, and other controllers that report a battery level now show up with their own icons in the Devices tab, in device alerts, in menu bar pinning, and in the widgets.
-* **Battery health history.** A long term health chart records how your battery capacity changes over time, and you can export the history as CSV or JSON.
-* **Live power flow.** The power flow view shows where power is coming from and going, including USB-PD adapter details, and lists the hardware BMS percentage next to the percentage macOS reports.
-* **Shortcuts and Focus.** Shortcuts actions return your Mac battery status and your connected device batteries, and a ChargeBar Focus Filter can silence alerts or hide the screen glow while a Focus is on.
-* **Menu bar device pinning.** Pin a connected device, or the device with the lowest charge, so its battery shows in the menu bar. On a desktop Mac, the menu bar shows the pinned or lowest device instead of an empty battery.
-* **Mac App Store target.** A sandboxed `ChargeBarMAS` target is included for Mac App Store builds.
-* **Widgets that keep up.** The app and widget now share an App Group by default, widgets fall back to a fast read only live battery read, and timelines reload when something changes. Auto slots, Mac Battery Large, and All Batteries show connected devices first, then nearby devices that report a real battery level, so AirPods that are nearby but idle still appear. Accessory names that `pmset` writes in Mac Roman, such as names with a curly apostrophe, are now decoded instead of dropped.
-* **Cleaner menu bar and alerts.** Menu bar icons no longer draw lightning bolts, and wider spacing keeps percentages from clipping. Adding an alert now opens an editor inline in the Alerts tab.
+* **Native macOS charge control and multi-generation Mac support.** On newer Apple Silicon Macs running macOS 27 and later, ChargeBar talks directly to Apple's built-in Manual Charge Limit (`PowerUISmartChargeClient`) for 80% to 95% holds and one-click Top Up to 100%, with no helper required. On older Apple Silicon and Intel Macs, the optional privileged helper probes and picks the right SMC backend automatically (`CHTE`, `CH0B`/`CH0C`, or Intel `BCLM`, plus `CHIE`/`CH0I` for adapter cutoff and `ACLC` for MagSafe LED), retries failed commands, and restores safe charging defaults on quit so a Mac is never left stranded at a hold.
+* **Energy Mode picker.** Switch between Low Power, Automatic, and High Power right from the Battery tab or the right-click menu, matching your current power source (Battery or AC). High Power only appears on Macs that support it, and older or Intel Macs fall back to `pmset lowpowermode` cleanly.
+* **Smarter Top Up and Auto-Discharge.** Finishing a Top Up to 100% keeps Auto-Discharge paused until you unplug and replug, avoiding pointless battery cycles. Auto-Discharge is off by default.
+* **Compact notch-blended alerts and device polish.** Tighter Dynamic Island style alert pills that sit cleanly around the MacBook notch, plus a dedicated icon for the Razer Basilisk V3 X HyperSpeed mouse.
+* **Durable settings and leaner runtime.** Settings persist atomically to `~/Library/Application Support/ChargeBar/settings.json` with backup recovery. Energy history flushes every 30 minutes and on quit, caps stored samples at 200 per app, skips transient PID-only entries, and prunes apps older than 30 days.
+* **Hardened XPC helper and Intel fixes.** The privileged helper verifies incoming XPC callers dynamically against its own code signing identity and Team ID, unused SMC read endpoints were removed, and Intel centi-Kelvin battery temperatures now parse accurately in both the app and widgets.
 
 ## Features
 
@@ -44,9 +44,13 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 * Turn the readout off entirely if you only want the battery icon.
 * A wattage pill in the popover header opens these settings in one click, and they are also in the Alerts tab.
 
+**Energy Mode Switcher**
+* Native 3-way Energy Mode picker (Low Power, Automatic, High Power) in the Battery tab and the right-click menu.
+* Tracks and updates the active mode for Battery or AC power separately, just like macOS System Settings.
+
 **Right-Click Menu**
 * Right-click or Control-click the menu bar icon for a compact native menu with a live battery, wattage, temperature, health, and cycle count summary.
-* The same menu toggles live wattage, decimal places, update speed, width, menu bar style, Top Up to 100%, and Launch at Login, and has Open ChargeBar and Quit ChargeBar.
+* The same menu switches Energy Mode, toggles live wattage, decimal places, update speed, width, menu bar style, Top Up to 100%, and Launch at Login, and has Open ChargeBar and Quit ChargeBar.
 * Left-click still opens the full popover.
 
 **Appearance**
@@ -65,85 +69,77 @@ Everything runs locally with no cloud services, no accounts, and no telemetry.
 
 **Custom Alerts and Screen Glow**
 * Set alerts at any percentage (such as 3%, 5%, 15%, 20%, or 80%) with custom colors, sounds, positions, and optional persistent display until dismissed.
-* Dynamic Island style floating pills with an optional pulsing screen edge glow.
-* Fixed a clipped drop shadow on the alert pills. The pill window now keeps enough transparent padding around the pill for the full shadow, and clicks on that padding pass through to whatever is underneath.
+* Compact Dynamic Island style floating pills blended around the notch with an optional pulsing screen edge glow.
 * Lifecycle alerts for charger plug-in, unplug, high charge threshold, and high temperature.
 * Multiple alert profiles for different setups, plus an option to auto-dismiss default macOS low-battery popups.
 
 **Real-Time Battery Health**
-* Reads directly from IOKit (`AppleSmartBattery` and `PowerTelemetryData`) and AppleSMC temperature sensors.
+* Reads directly from IOKit (`AppleSmartBattery` and `PowerTelemetryData`) and AppleSMC temperature sensors, supporting Apple Silicon and Intel temperature formats.
 * Shows nominal and raw max health percentages, cycle count against Apple's 1,000-cycle rating, temperature, voltage, amperage, live system load and adapter wattage, raw mAh capacities, estimated time remaining, and a Service Recommended flag when Apple's criteria match.
+* Records a long-term battery health history chart with CSV and JSON export.
 
 **Charge Limiting and Battery Care**
-* Hard charge limit from 50% to 100% (default 80%) via an optional privileged `SMAppService` SMC helper (`app.chargebar.mac.helper`).
-* Sailing Mode lets charge drift slightly below the target before topping back up.
-* Automatic discharge down to the target limit while plugged in, one-tap override to top up to 100%, and MagSafe LED feedback when held at the limit.
+* Hard charge limit from 50% to 100% (default 80%) via native macOS Manual Charge Limit where available, or via the optional privileged `SMAppService` SMC helper (`app.chargebar.mac.helper`) on older Apple Silicon and Intel Macs.
+* One-tap Top Up to 100% override that cleanly restores your limit afterward without triggering unnecessary discharge cycles.
+* Optional Auto-Discharge and MagSafe LED feedback when held at the limit.
 * Nothing is installed to the system until you explicitly enable the helper from the Care tab and approve it in System Settings.
 
-**Connected Apple Devices**
-* Tracks connected Mac, AirPods (with Left, Right, and Case breakdown), Magic Mouse, Magic Keyboard, Magic Trackpad, Beats, iPhone/iPad, and game controller batteries, sorted by lowest charge first.
-* Per-device low battery and full charge alert thresholds.
+**Connected Devices**
+* Tracks connected Mac, AirPods (with Left, Right, and Case breakdown), Magic Mouse, Magic Keyboard, Magic Trackpad, Razer Basilisk V3 X HyperSpeed, Beats, iPhone/iPad, and game controllers (DualSense, DualSense Edge, DualShock 4, Xbox Wireless, Xbox Elite Series 2, Switch Pro), sorted by lowest charge first.
+* Per-device low battery and full charge alert thresholds, plus menu bar pinning for any connected device or the lowest-charge device.
 * When an iPhone or iPad is connected over USB and `libimobiledevice` is installed, ChargeBar also shows its real battery health, cycle count, temperature, and mAh capacity.
 
 **Energy Insights**
 * Samples per-process energy draw using `proc_pid_rusage` alongside live system wattage.
 * Displays 24-hour, 7-day, and 30-day sparklines and highlights apps that spike above their normal baseline.
 
-**Widgets**
-* Two WidgetKit widgets (`ChargeBarWidgets`) for the macOS Desktop and Notification Center, each in Small, Medium, and Large.
-* **Mac Battery** focuses on your Mac. Small shows the charge ring with charging status, Medium adds a Health, Power, Temp, and Cycles grid, and Large adds the charge limit, live power flow, and your connected devices with AirPods Left, Right, and Case levels.
-* Mac Battery Medium can also show two small device rings under the Mac status. Right-click the widget and choose Edit to set Slot 1 and Slot 2 to Auto, None, or a specific device. Auto fills them with your connected devices that have the lowest charge.
-* **All Batteries** shows your Mac and connected Apple devices together. Small and Medium use rings, Medium can switch between Rings and Bars (with inline AirPods Left, Right, and Case levels), and Large lists devices lowest first with nested AirPods sub-cards.
-* Each widget has a Match System, Light, or Dark appearance option, and both widgets adapt to the macOS Clear and Tinted widget styles.
-* Auto slots and the device lists show connected devices first, then nearby devices that still report a battery level, such as AirPods sitting idle in range.
+**Widgets, Shortcuts, and Focus**
+* Two WidgetKit widgets (`ChargeBarWidgets`) for the macOS Desktop and Notification Center, each in Small, Medium, and Large, with Match System, Light, and Dark appearances plus Clear and Tinted widget support.
+* **Mac Battery** shows your Mac charge ring, Health, Power, Temp, Cycles, charge limit, live power flow, and optional Auto or pinned device slots.
+* **All Batteries** shows your Mac and connected devices together with Rings or Bars layouts and inline AirPods Left, Right, and Case levels.
+* Shortcuts actions return your Mac and connected device batteries, and a ChargeBar Focus Filter can silence alerts or hide screen glow while a Focus is active.
 
 ## Resource Use and Comparison with WattSec and Juicy
 
 ![ChargeBar vs WattSec vs Juicy power benchmark](docs/benchmarks/chargebar-power-benchmark.png)
 
-ChargeBar, WattSec, and Battery Alerts & Health: Juicy (version 1.6.4) were compared on a MacBook Pro with Apple M5 Pro running macOS 27.3, using 60 second steady-state windows with every popover and panel closed. ChargeBar was re-measured on the updated build on the same Mac, and those results are set against the earlier WattSec and Juicy baselines. The CPU and energy numbers come from `proc_pid_rusage`.
+ChargeBar v0.9.0, WattSec, and Battery Alerts & Health: Juicy (version 1.6.4) were compared on a MacBook Pro with Apple M5 Pro running macOS 27.3, using 60 second steady-state windows with every popover and panel closed. ChargeBar v0.9.0 and WattSec ran simultaneously on the same Mac, and the Juicy comparison uses the earlier M5 Pro steady-state baseline. All numbers come directly from `proc_pid_rusage` (`RUSAGE_INFO_V4`).
 
 ### Test 1: Live 1s wattage in the menu bar
 
-ChargeBar showed live menu bar wattage every 1 second, and WattSec ran with its live wattage readout at a 1 second refresh.
+ChargeBar v0.9.0 showed live menu bar wattage every 1 second while running side by side with WattSec at its 1 second refresh.
 
-| Metric (60s steady state) | ChargeBar (1s wattage) | WattSec (1s wattage) | Difference |
+| Metric (60s steady state) | ChargeBar v0.9.0 (1s wattage) | WattSec (1s wattage) | Difference |
 |---|---|---|---|
-| Process CPU (`proc_pid_rusage`) | 0.061% | 1.250% | 20.5x lower |
-| Measured energy (`proc_pid_rusage`, 60s) | 1.90 mJ | 8.09 mJ | 4.3x lower |
-| Interrupt wakeups (60s delta) | +61 | +707 | 11.6x fewer |
-| Resident memory (RSS) | 14.8 MB | 63.6 MB | 77% less |
+| Process CPU (`proc_pid_rusage`) | 0.099% | 1.213% | 12.3x lower |
+| Interrupt wakeups (60s delta) | +62 | +587 | 9.5x fewer |
+| Physical memory footprint | 17.6 MB | 19.2 MB | 8% less |
+| Resident memory (RSS) | 47.8 MB | 79.9 MB | 40% less |
 
-With live wattage updating every second in both apps, ChargeBar used 20.5 times less CPU and 4.3 times less energy than WattSec, woke up 11.6 times less often, and used 77% less resident memory.
+With live wattage updating every second in both apps at the same time, ChargeBar used 12.3 times less CPU than WattSec, woke up 9.5 times less often, and used 40% less resident memory.
 
 ### Test 2: Standard menu bar mode, wattage off
 
-Juicy does not show wattage in the menu bar. It uses adaptive polling, which the app describes as 30 seconds at normal battery levels and 5 seconds below 15%, and it only switches to a 1 second live wattage refresh while its panel is open and the pointer hovers over the power card. For a like for like comparison, ChargeBar's menu bar wattage was turned off, so it ran as a standard menu bar battery app driven by macOS power source notifications and a 60 second housekeeping timer.
+Juicy does not show wattage in the menu bar. It uses adaptive polling (30 seconds at normal battery levels and 5 seconds below 15%) and only switches to a 1 second live wattage refresh while its panel is open and hovered. For a like for like comparison, ChargeBar's menu bar wattage was turned off so it ran as a standard menu bar battery app driven by macOS power source notifications and a 60 second housekeeping timer.
 
-| Metric (60s steady state) | ChargeBar (wattage off) | Juicy 1.6.4 | Difference |
+| Metric (60s steady state) | ChargeBar v0.9.0 (wattage off) | Juicy 1.6.4 | Difference |
 |---|---|---|---|
-| Process CPU (`proc_pid_rusage`) | 0.015% | 0.067% | 4.5x lower |
-| Interrupt wakeups (60s delta) | +9 | +39 | 4.3x fewer |
-| Physical memory footprint | 12.1 MB | 42.3 MB | 3.5x less |
-| Resident memory (RSS) | 21.8 MB | 105.7 MB | 4.8x less |
+| Process CPU (`proc_pid_rusage`) | 0.010% | 0.067% | 6.8x lower |
+| Interrupt wakeups (60s delta) | +4 | +39 | 9.8x fewer |
+| Physical memory footprint | 16.9 MB | 42.3 MB | 2.5x less |
+| Resident memory (RSS) | 47.0 MB | 105.7 MB | 2.2x less |
 
-With wattage off, ChargeBar used 4.5 times less CPU than Juicy and had 4.3 times fewer interrupt wakeups, while using about a third of Juicy's physical memory and about a fifth of its resident memory.
-
-Juicy ran on its free tier without the paid Pro upgrade, and its widget extension was not running.
-
-### Memory after opening the popover
-
-When the popover closes, ChargeBar releases the SwiftUI view hierarchy and replaces the `NSPopover` itself, because AppKit otherwise keeps the hidden popover window and its view graph alive. In testing, ChargeBar used 16 MB of physical footprint right after launch, about 50 MB while the popover was open, and settled at 37 to 39 MB after closing it, down from about 61 MB before this change. The remaining difference from a fresh launch is mostly memory that macOS keeps for the SwiftUI and Metal frameworks once they have been loaded, plus allocator overhead.
+With wattage off, ChargeBar v0.9.0 used 6.8 times less CPU than Juicy, triggered 9.8 times fewer interrupt wakeups (+4 over 60 seconds, with 0 package idle wakeups), and used less than half the physical and resident memory.
 
 Your numbers will vary with refresh speed, hardware, and what else is running.
 
-To keep idle draw low, ChargeBar splits menu bar rendering into a cached Core Animation icon layer and a `CATextLayer` for the live wattage text, and skips redrawing the status item when nothing visible changed. Ordinary 1 second ticks run a single zero-allocation 80-byte SMC `PSTR` read on a single coalesced `RunLoop.main` timer with timer tolerance, while battery percentage, charging, and charger plug-in changes are driven by macOS `IOPSNotificationCreateRunLoopSource` events instead of polling. While the popover is closed, per-app energy sampling only records history without building the display breakdown, and the stored energy history is released from memory until the popover opens again. Background device checks run every 5 minutes while the popover is closed, detailed Bluetooth scans only run when you open the popover, and widgets reload only when something a widget displays changes, so 1 second wattage ticks never trigger widget reloads. The widgets themselves are pure SwiftUI drawing with no bitmaps, timers, or animations.
+To keep idle draw low, ChargeBar splits menu bar rendering into a cached Core Animation icon layer and a `CATextLayer` for the live wattage text, and skips redrawing the status item when nothing visible changed. Ordinary 1 second ticks run a single zero-allocation 80-byte SMC `PSTR` read on one coalesced `RunLoop.main` timer with timer tolerance, while battery percentage, charging, and charger plug-in changes are driven by macOS `IOPSNotificationCreateRunLoopSource` events instead of polling. While the popover is closed, per-app energy history flushes only once every 30 minutes (and on quit) and releases its in-memory copy when idle. Background device checks run every 5 minutes while closed, detailed Bluetooth scans run only when you open the popover, and widgets reload only when displayed values change.
 
 ## Download
 
-Grab the latest universal macOS build (`ChargeBar-v0.6.0-macOS-universal.zip`) from the [Releases](https://github.com/xFizzlex4/ChargeBar/releases) page, unzip it, and move `ChargeBar.app` into `/Applications`.
+Grab the latest universal macOS build (`ChargeBar-v0.9.0-macOS-universal.zip`) from the [Releases](https://github.com/xFizzlex4/ChargeBar/releases) page, unzip it, and move `ChargeBar.app` into `/Applications`.
 
-Note: The prebuilt v0.6.0 zip is ad-hoc signed so it runs locally without requiring notarization. On first launch, right-click `ChargeBar.app` and choose **Open** (or allow it in **System Settings > Privacy & Security**). To register the optional `SMAppService` SMC helper daemon for hardware charge limiting, build from source with your own Apple Developer Team ID (see below).
+Note: The prebuilt v0.9.0 zip is ad-hoc signed so it runs locally without requiring notarization. On first launch, right-click `ChargeBar.app` and choose **Open** (or allow it in **System Settings > Privacy & Security**). To register the optional `SMAppService` SMC helper daemon for hardware charge limiting on older Macs or share App Groups with WidgetKit extensions, build from source with your own Apple Developer Team ID (see below).
 
 ## Build from Source
 

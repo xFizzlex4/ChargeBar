@@ -23,7 +23,6 @@ public enum PopoverTab: String, CaseIterable, Identifiable {
 public struct DropdownPopoverView: View {
     @Bindable var coordinator: AppCoordinator
     @State private var selectedTab: PopoverTab = .battery
-    @State private var energyTimeframe: EnergyTimeframe = .hours24
     @State private var showMenuBarSettings = false
     @State private var hoveredTab: PopoverTab?
 
@@ -42,7 +41,10 @@ public struct DropdownPopoverView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            headerBar
+            PopoverHeaderView(
+                coordinator: coordinator,
+                showMenuBarSettings: $showMenuBarSettings
+            )
             if showMenuBarSettings {
                 Divider()
                 MenuBarSettingsSection(coordinator: coordinator)
@@ -58,13 +60,13 @@ public struct DropdownPopoverView: View {
                 Group {
                     switch selectedTab {
                     case .battery:
-                        batteryTab
+                        BatteryTabView(coordinator: coordinator)
                     case .care:
-                        careTab
+                        CareTabView(chargeLimit: coordinator.chargeLimit, isPluggedIn: coordinator.battery.isPluggedIn)
                     case .devices:
-                        devicesTab
+                        DevicesTabView(coordinator: coordinator)
                     case .energy:
-                        energyTab
+                        EnergyTabView(coordinator: coordinator)
                     case .alerts:
                         AlertsTabView(coordinator: coordinator)
                     }
@@ -73,10 +75,9 @@ public struct DropdownPopoverView: View {
             }
 
             Divider()
-            footerBar
+            PopoverFooterView(coordinator: coordinator)
         }
         .frame(width: 390, height: 570)
-        .background(.regularMaterial)
         .preferredColorScheme(preferredScheme)
         .onAppear { updateVisibleTab(selectedTab) }
         .onChange(of: selectedTab) { _, tab in updateVisibleTab(tab) }
@@ -84,53 +85,6 @@ public struct DropdownPopoverView: View {
 
     private func updateVisibleTab(_ tab: PopoverTab) {
         coordinator.setVisibleTab(isEnergy: tab == .energy, isDevices: tab == .devices, isBattery: tab == .battery)
-    }
-
-    // MARK: - Header & Tabs
-
-    private var headerBar: some View {
-        HStack {
-            HStack(spacing: 8) {
-                Image(systemName: coordinator.battery.isCharging ? "bolt.circle.fill" : "battery.100percent.circle.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(batteryAccent)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("ChargeBar")
-                        .font(.system(size: 14, weight: .bold))
-                    Text(coordinator.battery.isPluggedIn ? coordinator.battery.adapterName : "On Battery • \(coordinator.battery.formattedTimeRemaining)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            Button {
-                withAnimation(.easeInOut(duration: 0.15)) { showMenuBarSettings.toggle() }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 9, weight: .bold))
-                    Text(coordinator.wattageConfig.formattedWatts(for: coordinator.battery))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .monospacedDigit()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .bold))
-                        .rotationEffect(.degrees(showMenuBarSettings ? 180 : 0))
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(showMenuBarSettings ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.07), in: Capsule())
-                .contentShape(Capsule())
-                .foregroundStyle(showMenuBarSettings ? Color.accentColor : Color.primary)
-            }
-            .buttonStyle(.plain)
-            .help("Menu Bar wattage and Launch at Login settings")
-            Text("\(coordinator.battery.percentage)%")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(batteryAccent)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
     private var visibleTabs: [PopoverTab] {
@@ -177,8 +131,92 @@ public struct DropdownPopoverView: View {
         if hoveredTab == tab { return Color.primary.opacity(0.11) }
         return Color.primary.opacity(0.05)
     }
+}
 
-    private var footerBar: some View {
+// MARK: - Isolated Header & Footer Views
+
+private struct PopoverHeaderView: View {
+    let coordinator: AppCoordinator
+    @Binding var showMenuBarSettings: Bool
+
+    private var batteryAccent: Color {
+        let pct = coordinator.battery.percentage
+        if coordinator.battery.isCharging { return .green }
+        if pct <= 15 { return .red }
+        if pct <= 35 { return .orange }
+        return .green
+    }
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 8) {
+                Image(systemName: coordinator.battery.isCharging ? "bolt.circle.fill" : "battery.100percent.circle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(batteryAccent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("ChargeBar")
+                        .font(.system(size: 14, weight: .bold))
+                    Text(coordinator.battery.isPluggedIn ? coordinator.battery.adapterName : "On Battery • \(coordinator.battery.formattedTimeRemaining)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            HeaderWattagePill(
+                liveWattage: coordinator.liveWattage,
+                config: coordinator.wattageConfig,
+                showMenuBarSettings: $showMenuBarSettings
+            )
+            Text("\(coordinator.battery.percentage)%")
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(batteryAccent)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+}
+
+/// Tiny leaf view that observes LiveWattageState so 1s wattage ticks never
+/// invalidate the rest of the header, Settings panel, or active tab.
+private struct HeaderWattagePill: View {
+    let liveWattage: LiveWattageState
+    let config: MenuBarWattageConfig
+    @Binding var showMenuBarSettings: Bool
+
+    private var wattsValue: Double {
+        liveWattage.systemLoadWatts > 0 ? liveWattage.systemLoadWatts : abs(liveWattage.batteryPowerWatts)
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) { showMenuBarSettings.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 9, weight: .bold))
+                Text(config.formattedWatts(value: wattsValue))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(showMenuBarSettings ? 180 : 0))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(showMenuBarSettings ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.07), in: Capsule())
+            .contentShape(Capsule())
+            .foregroundStyle(showMenuBarSettings ? Color.accentColor : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .help("Menu Bar wattage and Launch at Login settings")
+    }
+}
+
+private struct PopoverFooterView: View {
+    let coordinator: AppCoordinator
+
+    var body: some View {
         HStack {
             Text(coordinator.chargeLimit.careState.rawValue)
                 .font(.system(size: 11, weight: .medium))
@@ -201,6 +239,12 @@ public struct DropdownPopoverView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
     }
+}
+
+// MARK: - 1. Battery Tab
+
+private struct BatteryTabView: View {
+    let coordinator: AppCoordinator
 
     private var batteryAccent: Color {
         let pct = coordinator.battery.percentage
@@ -210,10 +254,9 @@ public struct DropdownPopoverView: View {
         return .green
     }
 
-    // MARK: - 1. Battery Tab
-
-    private var batteryTab: some View {
+    var body: some View {
         let b = coordinator.battery
+        let liveSysWatts = coordinator.liveWattage.systemLoadWatts > 0 ? coordinator.liveWattage.systemLoadWatts : b.systemLoadWatts
         return VStack(spacing: 12) {
             if b.serviceRecommended {
                 HStack(spacing: 8) {
@@ -253,7 +296,7 @@ public struct DropdownPopoverView: View {
                 .frame(width: 88, height: 88)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    powerRow(label: "System Load", value: String(format: "%.1f W", b.systemLoadWatts), icon: "cpu")
+                    powerRow(label: "System Load", value: String(format: "%.1f W", liveSysWatts), icon: "cpu")
                     powerRow(label: "Battery Flow", value: String(format: "%+.1f W", b.batteryPowerWatts), icon: "battery.50percent")
                     powerRow(label: "Adapter In", value: b.isPluggedIn ? String(format: "%.1f W", b.adapterInputWatts) : "Unplugged", icon: "powerplug")
                     powerRow(label: b.isCharging ? "Time to Full" : "Time Left", value: b.formattedTimeRemaining, icon: "clock")
@@ -273,18 +316,26 @@ public struct DropdownPopoverView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(coordinator.chargeLimit.config.topUpTo100Active ? "Cancel Top-Up" : "Top Up 100%") {
-                    coordinator.chargeLimit.toggleTopUpTo100()
+                Button(coordinator.chargeLimit.config.topUpTo100Active ? "Cancel Top-Up (100%)" : "Top Up 100%") {
+                    coordinator.toggleTopUpTo100()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .tint(coordinator.chargeLimit.config.topUpTo100Active ? .orange : .green)
+                .disabled(!coordinator.chargeLimit.config.topUpTo100Active && !coordinator.battery.isPluggedIn)
+                .help(!coordinator.chargeLimit.config.topUpTo100Active && !coordinator.battery.isPluggedIn
+                      ? "Connect the charger to top up to 100%."
+                      : "Charge past the limit to 100% once, until full or unplugged.")
             }
             .padding(10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
 
             if b.internalBatteryPresent {
                 PowerFlowStrip(battery: b)
+            }
+
+            if coordinator.energyMode.isAvailable {
+                EnergyModePicker(energyMode: coordinator.energyMode)
             }
 
             // Health & Cycles Card
@@ -373,15 +424,79 @@ public struct DropdownPopoverView: View {
         .padding(8)
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
     }
+}
 
-    // MARK: - 2. Charge Care Tab
+/// Compact Energy Mode selector for the Battery tab, mirroring the three
+/// choices in Apple's Battery menu. High Power only appears on Macs that
+/// support it. Redraws only when the controller publishes a change.
+private struct EnergyModePicker: View {
+    let energyMode: EnergyModeController
 
-    private var careTab: some View {
-        @Bindable var cl = coordinator.chargeLimit
-        return VStack(alignment: .leading, spacing: 12) {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Energy Mode")
+                    .font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Text(energyMode.sourceLabel)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 4) {
+                ForEach(energyMode.availableModes) { mode in
+                    pill(mode)
+                }
+            }
+            .padding(3)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
+            .opacity(energyMode.canSwitch ? 1 : 0.7)
+
+            if let message = energyMode.statusMessage {
+                Text(message)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !energyMode.canSwitch {
+                #if MAS
+                Text("Change Energy Mode from the Battery menu or System Settings.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                #endif
+            }
+        }
+        .padding(10)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func pill(_ mode: MacEnergyMode) -> some View {
+        let selected = energyMode.currentMode == mode
+        return Button {
+            energyMode.select(mode)
+        } label: {
+            Text(mode.title)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(selected ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .contentShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .disabled(!energyMode.canSwitch || energyMode.isSwitching)
+        .help("Set Energy Mode " + energyMode.sourceLabel.lowercased() + " to " + mode.title)
+    }
+}
+
+// MARK: - 2. Charge Care Tab
+
+private struct CareTabView: View {
+    @Bindable var chargeLimit: ChargeLimitController
+    let isPluggedIn: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
             // Hard Charge Limit
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Enable Charge Limit", isOn: $cl.config.enabled)
+                Toggle("Enable Charge Limit", isOn: $chargeLimit.config.enabled)
                     .font(.system(size: 13, weight: .semibold))
 
                 HStack {
@@ -389,7 +504,7 @@ public struct DropdownPopoverView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(cl.config.limitPercent)%")
+                    Text("\(chargeLimit.config.limitPercent)%")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.green)
@@ -397,54 +512,46 @@ public struct DropdownPopoverView: View {
 
                 Slider(
                     value: Binding(
-                        get: { Double(cl.config.limitPercent) },
-                        set: { cl.config.limitPercent = Int($0.rounded()) }
+                        get: { Double(chargeLimit.config.limitPercent) },
+                        set: { chargeLimit.config.limitPercent = Int($0.rounded()) }
                     ),
                     in: 50...100,
                     step: 1
                 )
 
+                Text("Holds at your target on adapter power and notifies once per plug-in session.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+
                 HStack {
-                    Button(cl.config.topUpTo100Active ? "Cancel Top-Up Override" : "One-Tap Top Up to 100%") {
-                        cl.toggleTopUpTo100()
+                    Button(chargeLimit.config.topUpTo100Active ? "Cancel Top-Up (100%)" : "One-Tap Top Up to 100%") {
+                        chargeLimit.toggleTopUpTo100()
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    .tint(cl.config.topUpTo100Active ? .orange : .green)
+                    .tint(chargeLimit.config.topUpTo100Active ? .orange : .green)
+                    .disabled(!chargeLimit.config.topUpTo100Active && !isPluggedIn)
                     Spacer()
+                }
+
+                if chargeLimit.config.topUpTo100Active {
+                    Text("Top-up active: charging to 100% once. The limit resumes after it reaches full or you unplug.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.orange)
+                } else if !isPluggedIn {
+                    Text("Connect the charger to top up to 100%.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
                 }
             }
             .padding(12)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
 
-            // Sailing, Auto-Discharge, MagSafe LED
+            // Auto-Discharge & MagSafe LED
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Sailing Mode (drift before topping up)", isOn: $cl.config.sailingEnabled)
+                Toggle("Auto-Discharge down to limit while plugged in", isOn: $chargeLimit.config.autoDischargeEnabled)
                     .font(.system(size: 12, weight: .medium))
-
-                if cl.config.sailingEnabled {
-                    HStack {
-                        Text("Drift Band: \(cl.config.sailingFloorPercent)% to \(cl.config.limitPercent)%")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text("-\(cl.config.sailingDriftPercent)%")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { Double(cl.config.sailingDriftPercent) },
-                            set: { cl.config.sailingDriftPercent = Int($0.rounded()) }
-                        ),
-                        in: 2...15,
-                        step: 1
-                    )
-                }
-
-                Divider()
-                Toggle("Auto-Discharge down to limit while plugged in", isOn: $cl.config.autoDischargeEnabled)
-                    .font(.system(size: 12, weight: .medium))
-                Toggle("Turn MagSafe LED green when held at limit", isOn: $cl.config.magSafeLEDEnabled)
+                Toggle("Turn MagSafe LED green when held at limit", isOn: $chargeLimit.config.magSafeLEDEnabled)
                     .font(.system(size: 12, weight: .medium))
             }
             .padding(12)
@@ -455,47 +562,51 @@ public struct DropdownPopoverView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: "lock.shield.fill")
-                        .foregroundStyle(cl.helperStatus == .enabled ? .green : .orange)
+                        .foregroundStyle(chargeLimit.helperStatus == .enabled ? .green : .orange)
                     Text("SMC Privileged Helper")
                         .font(.system(size: 12.5, weight: .semibold))
                     Spacer()
-                    Text(cl.helperStatus.rawValue)
+                    Text(chargeLimit.helperStatus.rawValue)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(cl.helperStatus == .enabled ? .green : .secondary)
+                        .foregroundStyle(chargeLimit.helperStatus == .enabled ? .green : .secondary)
                 }
 
                 Text("Hardware charge limiting writes AppleSMC keys via app.chargebar.mac.helper (SMAppService daemon). Nothing is installed until you explicitly approve it.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
 
-                Text(cl.lastHelperMessage)
+                Text(chargeLimit.lastHelperMessage)
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
 
                 HStack {
-                    if cl.helperStatus == .enabled {
-                        Button("Disable Helper") { cl.disableHelper() }
+                    if chargeLimit.helperStatus == .enabled {
+                        Button("Disable Helper") { chargeLimit.disableHelper() }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     } else {
-                        Button("Install & Enable Helper") { cl.enableHelper() }
+                        Button("Install & Enable Helper") { chargeLimit.enableHelper() }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
                     }
-                    Button("Refresh Status") { cl.refreshHelperStatus() }
+                    Button("Refresh Status") { chargeLimit.refreshHelperStatus() }
                         .buttonStyle(.borderless)
                         .font(.system(size: 11))
                 }
             }
             .padding(12)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
-        #endif
+            #endif
         }
     }
+}
 
-    // MARK: - 3. Devices Tab
+// MARK: - 3. Devices Tab
 
-    private var devicesTab: some View {
+private struct DevicesTabView: View {
+    let coordinator: AppCoordinator
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Connected & Paired Devices")
@@ -509,8 +620,7 @@ public struct DropdownPopoverView: View {
             ForEach(coordinator.devices) { dev in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Image(systemName: dev.category.sfSymbol)
-                            .font(.system(size: 14, weight: .semibold))
+                        DeviceCategoryIcon(category: dev.category, size: 14, weight: .semibold)
                             .frame(width: 22)
                             .foregroundStyle(colorForPct(dev.lowestReportedPercentage))
                         VStack(alignment: .leading, spacing: 1) {
@@ -580,8 +690,13 @@ public struct DropdownPopoverView: View {
         if pct <= 35 { return .orange }
         return .green
     }
+}
 
-    // MARK: - 4. Energy Insights Tab
+// MARK: - 4. Energy Insights Tab
+
+private struct EnergyTabView: View {
+    let coordinator: AppCoordinator
+    @State private var energyTimeframe: EnergyTimeframe = .hours24
 
     private enum EnergyTimeframe: String, CaseIterable {
         case hours24 = "24h"
@@ -589,7 +704,7 @@ public struct DropdownPopoverView: View {
         case days30 = "30d"
     }
 
-    private var energyTab: some View {
+    var body: some View {
         #if MAS
         VStack(alignment: .leading, spacing: 10) {
             SystemPowerHistoryCard(series: coordinator.systemPowerSeries, battery: coordinator.battery)
@@ -601,7 +716,7 @@ public struct DropdownPopoverView: View {
                     Text("Live System Draw")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    Text(String(format: "%.1f W", coordinator.battery.systemLoadWatts))
+                    Text(String(format: "%.1f W", coordinator.liveWattage.systemLoadWatts > 0 ? coordinator.liveWattage.systemLoadWatts : coordinator.battery.systemLoadWatts))
                         .font(.system(size: 18, weight: .bold, design: .rounded))
                         .monospacedDigit()
                 }

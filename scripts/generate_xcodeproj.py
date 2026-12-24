@@ -29,6 +29,7 @@ def main():
         "Sources/Shared/WidgetLiveBatteryReader.swift",
         "Sources/Shared/HelperXPCProtocol.swift",
         "Sources/Shared/FocusFilterState.swift",
+        "Sources/Shared/DeviceCategoryIcon.swift",
         "Sources/ChargeBar/App/ChargeBarApp.swift",
         "Sources/ChargeBar/App/AppCoordinator.swift",
         "Sources/ChargeBar/App/ScreenshotRenderer.swift",
@@ -36,8 +37,11 @@ def main():
         "Sources/ChargeBar/Core/DeviceBatteryMonitor.swift",
         "Sources/ChargeBar/Core/EnergyInsightsMonitor.swift",
         "Sources/ChargeBar/Core/ChargeLimitController.swift",
+        "Sources/ChargeBar/Core/NativeChargeLimitClient.swift",
+        "Sources/ChargeBar/Core/EnergyModeController.swift",
         "Sources/ChargeBar/Core/AlertEngine.swift",
         "Sources/ChargeBar/Core/MenuBarWattageConfig.swift",
+        "Sources/ChargeBar/Core/SettingsStore.swift",
         "Sources/ChargeBar/Core/GameControllerMonitor.swift",
         "Sources/ChargeBar/Core/BatteryHealthHistoryStore.swift",
         "Sources/ChargeBar/Intents/ChargeBarIntents.swift",
@@ -79,6 +83,7 @@ def main():
     app_sources = [f for f in source_files if f.startswith("Sources/Shared/") or f.startswith("Sources/ChargeBar/")]
     widget_sources = [
         "Sources/Shared/ChargeBarModels.swift",
+        "Sources/Shared/DeviceCategoryIcon.swift",
         "Sources/Shared/FocusFilterState.swift",
         "Sources/Shared/SharedSnapshotStore.swift",
         "Sources/Shared/WidgetLiveBatteryReader.swift",
@@ -210,22 +215,22 @@ def main():
     app_common = {
         "CODE_SIGN_ENTITLEMENTS": "Resources/ChargeBar.entitlements",
         "COMBINE_HIDPI_IMAGES": "YES",
-        "CURRENT_PROJECT_VERSION": "10",
+        "CURRENT_PROJECT_VERSION": "19",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBar-Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks"],
-        "MARKETING_VERSION": "0.6.0",
+        "MARKETING_VERSION": "0.9.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac",
         "PRODUCT_NAME": "ChargeBar",
     }
 
     widgets_common = {
         "CODE_SIGN_ENTITLEMENTS": "Resources/ChargeBarWidgets.entitlements",
-        "CURRENT_PROJECT_VERSION": "10",
+        "CURRENT_PROJECT_VERSION": "19",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBarWidgets-Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks"],
-        "MARKETING_VERSION": "0.6.0",
+        "MARKETING_VERSION": "0.9.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac.widgets",
         "PRODUCT_NAME": "ChargeBarWidgets",
         "SKIP_INSTALL": "YES",
@@ -233,10 +238,10 @@ def main():
 
     helper_common = {
         "CREATE_INFOPLIST_SECTION_IN_BINARY": "YES",
-        "CURRENT_PROJECT_VERSION": "10",
+        "CURRENT_PROJECT_VERSION": "19",
         "GENERATE_INFOPLIST_FILE": "NO",
         "INFOPLIST_FILE": "Resources/ChargeBarHelper-Info.plist",
-        "MARKETING_VERSION": "0.6.0",
+        "MARKETING_VERSION": "0.9.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "app.chargebar.mac.helper",
         "PRODUCT_NAME": "app.chargebar.mac.helper",
         "SKIP_INSTALL": "YES",

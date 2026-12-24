@@ -8,5 +8,6 @@ public let kChargeBarHelperDaemonPlistName = "app.chargebar.mac.helper.plist"
     func setChargingEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)
     func setAdapterDisabled(_ disabled: Bool, reply: @escaping (Bool, String?) -> Void)
     func setMagSafeLED(_ mode: Int, reply: @escaping (Bool, String?) -> Void)
-    func readSMCKey(_ key: String, reply: @escaping (NSData?, String?) -> Void)
+    /// Sets the Energy Mode (0 Automatic, 1 Low Power, 2 High Power) for AC or Battery.
+    func setPowerMode(_ mode: Int, onAC: Bool, reply: @escaping (Bool, String?) -> Void)
 }

@@ -9,6 +9,8 @@ public struct ActiveAlertPayload: Identifiable, Equatable, Sendable {
     public var subtitle: String
     public var badgeText: String
     public var sfSymbol: String
+    /// Set for device alerts so custom vector icons (Razer Basilisk) render instead of the SF Symbol.
+    public var deviceCategory: DeviceCategory? = nil
     public var colorHex: String
     public var position: AlertPosition
     public var glowEnabled: Bool
@@ -19,10 +21,17 @@ public struct ActiveAlertPayload: Identifiable, Equatable, Sendable {
 @Observable
 public final class AlertEngine {
     public var profiles: [AlertProfile] {
-        didSet { persistProfiles() }
+        didSet {
+            guard profiles != oldValue else { return }
+            persistProfiles()
+        }
     }
     public var activeProfileID: UUID {
-        didSet { UserDefaults.standard.set(activeProfileID.uuidString, forKey: Self.activeProfileKey) }
+        didSet {
+            guard activeProfileID != oldValue else { return }
+            let id = activeProfileID
+            SettingsStore.shared.update { $0.activeAlertProfileID = id }
+        }
     }
     public var accessibilityTrusted: Bool = AXIsProcessTrusted()
 
@@ -36,7 +45,7 @@ public final class AlertEngine {
     /// Minimum change required before a fired alert can arm again.
     private static let rearmHysteresisPercent = 5
     /// A charger drop must last this long to count as a real unplug, so brief telemetry blips do not re-arm.
-    private static let unplugConfirmSeconds: TimeInterval = 15
+    private static let unplugConfirmSeconds: TimeInterval = 3
     private var unpluggedSince: Date?
     private var confirmedUnplugPending = false
     private var firedThermalAlert = false
@@ -44,8 +53,6 @@ public final class AlertEngine {
     private var firedDeviceLow: Set<String> = []
     private var firedDeviceFull: Set<String> = []
 
-    private static let profilesKey = "chargebar.alertProfiles.v1"
-    private static let activeProfileKey = "chargebar.activeAlertProfileID.v1"
 
     public static let availableSounds: [String] = [
         "Glass", "Hero", "Funk", "Pop", "Tink", "Purr", "Sosumi", "Basso", "Blow", "Bottle", "Frog", "Morse", "Ping", "Submarine", "None"
@@ -63,29 +70,14 @@ public final class AlertEngine {
     }
 
     public init() {
-        let loaded: [AlertProfile]
-        if let data = UserDefaults.standard.data(forKey: Self.profilesKey),
-           let decoded = try? JSONDecoder().decode([AlertProfile].self, from: data),
-           !decoded.isEmpty {
-            loaded = decoded
-        } else {
-            loaded = AlertProfile.defaultProfiles()
-        }
-        self.profiles = loaded
-
-        if let idStr = UserDefaults.standard.string(forKey: Self.activeProfileKey),
-           let uuid = UUID(uuidString: idStr),
-           loaded.contains(where: { $0.id == uuid }) {
-            self.activeProfileID = uuid
-        } else {
-            self.activeProfileID = loaded[0].id
-        }
+        let saved = SettingsStore.shared.load()
+        self.profiles = saved.alertProfiles
+        self.activeProfileID = saved.activeAlertProfileID
     }
 
     private func persistProfiles() {
-        if let data = try? JSONEncoder().encode(profiles) {
-            UserDefaults.standard.set(data, forKey: Self.profilesKey)
-        }
+        let updated = profiles
+        SettingsStore.shared.update { $0.alertProfiles = updated }
     }
 
     public func addProfile(name: String) {
@@ -122,6 +114,26 @@ public final class AlertEngine {
         onPresentAlert?(payload)
     }
 
+    /// Fires once per plug-in session when ChargeLimitController reaches and holds the limit.
+    public func notifyChargeLimitReached(limit: Int, percentage: Int) {
+        guard !FocusFilterState.alertsSilenced else { return }
+        let lc = activeProfile.lifecycle
+        // Suppress duplicate high-charge lifecycle alert for this plug-in session.
+        firedHighChargeAlert = true
+        playSound(named: lc.highChargeSound)
+        onPresentAlert?(ActiveAlertPayload(
+            title: "Charge Limit Reached",
+            subtitle: "Holding at \(percentage)% on adapter power (limit \(limit)%)",
+            badgeText: "\(percentage)%",
+            sfSymbol: "leaf.fill",
+            colorHex: "#30D158",
+            position: .topCenter,
+            glowEnabled: false,
+            glowIntensity: 0.0,
+            persistent: false
+        ))
+    }
+
     public func evaluate(battery: BatterySnapshot, devices: [DeviceBattery]) {
         // Focus Filter: silence every ChargeBar alert while the chosen Focus is on.
         guard !FocusFilterState.alertsSilenced else { return }
@@ -135,12 +147,17 @@ public final class AlertEngine {
         hasEvaluatedOnce = true
         let now = Date()
         if battery.isPluggedIn {
+            if let since = unpluggedSince, now.timeIntervalSince(since) >= Self.unplugConfirmSeconds {
+                confirmedUnplugPending = true
+            }
             unpluggedSince = nil
-        } else if unpluggedSince == nil {
-            unpluggedSince = now
-        }
-        if let since = unpluggedSince, now.timeIntervalSince(since) >= Self.unplugConfirmSeconds {
-            confirmedUnplugPending = true
+        } else {
+            if unpluggedSince == nil {
+                unpluggedSince = now
+            }
+            if let since = unpluggedSince, now.timeIntervalSince(since) >= Self.unplugConfirmSeconds {
+                confirmedUnplugPending = true
+            }
         }
         let chargerDisconnected = confirmedUnplugPending && battery.isPluggedIn
         if chargerDisconnected {
@@ -197,9 +214,8 @@ public final class AlertEngine {
                             persistent: rule.persistent
                         ))
                     }
-                } else if chargerDisconnected
-                            || (battery.isPluggedIn && battery.percentage <= rule.thresholdPercent - Self.rearmHysteresisPercent) {
-                    // Stays latched while plugged in unless the charge drops a full 5%.
+                } else if chargerDisconnected {
+                    // Stays latched for the entire plug-in session until unplugged and plugged back in.
                     firedRuleIDs.remove(rule.id)
                 }
             }
@@ -255,8 +271,7 @@ public final class AlertEngine {
                     persistent: false
                 ))
             }
-        } else if chargerDisconnected
-                    || (battery.isPluggedIn && battery.percentage <= lc.highChargeThreshold - Self.rearmHysteresisPercent) {
+        } else if chargerDisconnected {
             firedHighChargeAlert = false
         }
 
@@ -294,6 +309,7 @@ public final class AlertEngine {
                         subtitle: "Down to \(lowest)%",
                         badgeText: "\(lowest)%",
                         sfSymbol: dev.category.sfSymbol,
+                        deviceCategory: dev.category,
                         colorHex: "#FF9F0A",
                         position: .topRight,
                         glowEnabled: true,
@@ -314,6 +330,7 @@ public final class AlertEngine {
                         subtitle: "Reached 100%",
                         badgeText: "100%",
                         sfSymbol: dev.category.sfSymbol,
+                        deviceCategory: dev.category,
                         colorHex: "#30D158",
                         position: .topRight,
                         glowEnabled: false,

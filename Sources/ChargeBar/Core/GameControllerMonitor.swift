@@ -222,7 +222,7 @@ public final class GameControllerMonitor {
             guard drivenByGameController || (props["BatteryPercent"] as? NSNumber) != nil else { continue }
             guard let (category, model) = GameControllerClassifier.classify(productCategory: nil, vendorName: product, vendorID: vid, productID: pid) else { continue }
             let serial = props["SerialNumber"] as? String
-            let dedupe = serial ?? "(vid)-(pid ?? 0)-(model)"
+            let dedupe = serial ?? "\(vid)-\(pid ?? 0)-\(model)"
             guard !seen.contains(dedupe) else { continue }
             seen.insert(dedupe)
             let pct = (props["BatteryPercent"] as? NSNumber)?.intValue ?? -1
@@ -258,7 +258,7 @@ public final class GameControllerMonitor {
                 if let idx = out.firstIndex(where: { $0.category == category && $0.name == model }) {
                     if out[idx].percentage < 0 { out[idx].percentage = pct }
                 } else {
-                    out.append(GameControllerReading(key: "hidmgmt-(vid)-(pid ?? 0)", name: model, category: category, percentage: pct, isCharging: false))
+                    out.append(GameControllerReading(key: "hidmgmt-\(vid)-\(pid ?? 0)", name: model, category: category, percentage: pct, isCharging: false))
                 }
             }
         }

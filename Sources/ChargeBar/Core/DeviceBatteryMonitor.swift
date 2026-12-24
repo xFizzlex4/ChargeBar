@@ -83,7 +83,15 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                 // 4. Parse IOHID AppleDeviceManagementHIDEventService
                 let hidDevices = self.parseHIDBatteryDevices()
                 for h in hidDevices {
-                    if !byName.values.contains(where: { self.normalizeName($0.name) == self.normalizeName(h.name) }) {
+                    let normH = self.normalizeName(h.name)
+                    if let key = byName.first(where: { $0.key != "mac-internal" && self.normalizeName($0.value.name) == normH })?.key {
+                        // Keep the existing entry, but take a Basilisk category and fill in a
+                        // missing battery reading from the HID service.
+                        var existing = byName[key]!
+                        if h.category == .razerBasilisk { existing.category = .razerBasilisk }
+                        if existing.percentage <= 0 && h.percentage > 0 { existing.percentage = h.percentage }
+                        byName[key] = existing
+                    } else {
                         byName[h.id] = h
                     }
                 }
@@ -163,11 +171,20 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
         proc.arguments = arguments
         let pipe = Pipe()
         proc.standardOutput = pipe
-        proc.standardError = Pipe()
+        proc.standardError = FileHandle.nullDevice
         do {
             try proc.run()
         } catch {
             return nil
+        }
+
+        // Drain stdout concurrently so outputs >64KB (e.g. system_profiler JSON) never deadlock the pipe buffer.
+        final class DataBox: @unchecked Sendable { var data = Data() }
+        let box = DataBox()
+        let readDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .utility).async {
+            box.data = pipe.fileHandleForReading.readDataToEndOfFile()
+            readDone.signal()
         }
 
         let deadline = Date().addingTimeInterval(timeout)
@@ -176,12 +193,20 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
         }
         if proc.isRunning {
             proc.terminate()
+            _ = readDone.wait(timeout: .now() + 0.5)
             return nil
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        // pmset writes the curly apostrophe in names like "Sam's AirPods" as Mac Roman 0xD5,
+        _ = readDone.wait(timeout: .now() + 1.0)
+        // pmset writes curly apostrophes in device names as Mac Roman 0xD5,
         // which is not valid UTF-8. Fall back so accessory lines are not silently dropped.
-        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .macOSRoman)
+        return String(data: box.data, encoding: .utf8) ?? String(data: box.data, encoding: .macOSRoman)
+    }
+
+    /// Parses "0x068E" style ID strings from system_profiler.
+    private static func hexID(_ value: Any?) -> Int? {
+        guard var s = (value as? String)?.lowercased() else { return (value as? NSNumber)?.intValue }
+        if s.hasPrefix("0x") { s.removeFirst(2) }
+        return Int(s, radix: 16)
     }
 
     private func categorize(_ name: String) -> DeviceCategory {
@@ -191,6 +216,8 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
         if lower.contains("beats") { return .beats }
         if lower.contains("iphone") { return .iPhone }
         if lower.contains("ipad") { return .iPad }
+        // macOS reports the Basilisk V3 X HyperSpeed over Bluetooth LE as "BSK V3 X HS".
+        if lower.contains("basilisk") || lower.contains("bsk v3") || lower.hasPrefix("bsk ") { return .razerBasilisk }
         if lower.contains("mouse") { return .mouse }
         if lower.contains("keyboard") { return .keyboard }
         if lower.contains("trackpad") { return .trackpad }
@@ -226,7 +253,8 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
             guard let pctMatch = afterName.range(of: #"\d+%"#, options: .regularExpression) else { continue }
             let pctStr = afterName[pctMatch].dropLast()
             guard let pct = Int(pctStr) else { continue }
-            let isCharging = afterName.lowercased().contains("charging") && !afterName.lowercased().contains("discharging")
+            let lowerAfter = afterName.lowercased()
+            let isCharging = lowerAfter.contains("charging") && !lowerAfter.contains("discharging") && !lowerAfter.contains("not charging")
             let cat = categorize(rawName)
             let id = "accps-\(normalizeName(rawName))-\(cat.rawValue)"
             result.append(DeviceBattery(
@@ -284,7 +312,14 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                         }
 
                         let primaryPct = mainPct ?? [leftPct, rightPct, casePct].compactMap { $0 }.min() ?? 0
-                        let cat = categorize(deviceName)
+                        var cat = categorize(deviceName)
+                        // Renamed mice lose the model name, so fall back to the IDs this mouse
+                        // reports: Bluetooth SIG company ID 0x068E (Razer Inc.), product 0x00BA.
+                        if cat == .other || cat == .mouse,
+                           Self.hexID(props["device_vendorID"]) == 0x068E,
+                           Self.hexID(props["device_productID"]) == 0x00BA {
+                            cat = .razerBasilisk
+                        }
                         devices.append(DeviceBattery(
                             id: "bt-\(normalizeName(deviceName))",
                             name: deviceName,
@@ -322,7 +357,10 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
             guard IORegistryEntryCreateCFProperties(entry, &propsRef, kCFAllocatorDefault, 0) == kIOReturnSuccess,
                   let props = propsRef?.takeRetainedValue() as? [String: Any] else { continue }
 
-            guard let pctNum = props["BatteryPercent"] as? NSNumber else { continue }
+            // Bluetooth LE HID accessories (Magic devices, Razer mice over Bluetooth, gamepads)
+            // publish their level as BatteryPercent on this service. Some stacks only mirror it
+            // as BatteryPercentSingle, so accept that as a fallback.
+            guard let pctNum = (props["BatteryPercent"] as? NSNumber) ?? (props["BatteryPercentSingle"] as? NSNumber) else { continue }
             let pct = pctNum.intValue
             let name = (props["Product"] as? String) ?? "HID Device"
             let cat = categorize(name)

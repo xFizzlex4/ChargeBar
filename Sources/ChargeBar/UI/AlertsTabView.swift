@@ -172,10 +172,9 @@ public struct AlertsTabView: View {
                         MenuBarThemeButton(
                             theme: theme,
                             isSelected: coordinator.menuBarTheme == theme,
-                            snapshot: coordinator.battery,
-                            chargeLimitActive: coordinator.chargeLimit.config.enabled && (
-                                coordinator.chargeLimit.careState == .heldAtLimit || coordinator.chargeLimit.careState == .sailing
-                            )
+                            percentage: coordinator.battery.percentage,
+                            isCharging: coordinator.battery.isCharging,
+                            chargeLimitActive: coordinator.chargeLimit.config.enabled && coordinator.chargeLimit.careState == .heldAtLimit
                         ) {
                             coordinator.menuBarTheme = theme
                         }
@@ -259,23 +258,42 @@ private struct AddAlertRuleEditor: View {
 private struct MenuBarThemeButton: View {
     let theme: MenuBarTheme
     let isSelected: Bool
-    let snapshot: BatterySnapshot
+    let percentage: Int
+    let isCharging: Bool
     let chargeLimitActive: Bool
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
 
-    private static let previewRenderer = MenuBarIconRenderer()
+    @MainActor private static let previewRenderer = MenuBarIconRenderer()
+    @MainActor private static var iconCache: [String: NSImage] = [:]
+
+    @MainActor
+    private func cachedPreviewImage(isDark: Bool) -> NSImage {
+        let key = "\(theme.rawValue)|\(percentage)|\(isCharging)|\(chargeLimitActive)|\(isDark)"
+        if let cached = Self.iconCache[key] {
+            return cached
+        }
+        var snap = BatterySnapshot.placeholder
+        snap.percentage = percentage
+        snap.isCharging = isCharging
+        let img = Self.previewRenderer.renderIconOnly(
+            snapshot: snap,
+            theme: theme,
+            chargeLimitActive: chargeLimitActive,
+            isDarkMenuBar: isDark
+        )
+        if Self.iconCache.count > 96 {
+            Self.iconCache.removeAll(keepingCapacity: true)
+        }
+        Self.iconCache[key] = img
+        return img
+    }
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(nsImage: Self.previewRenderer.renderIconOnly(
-                    snapshot: snapshot,
-                    theme: theme,
-                    chargeLimitActive: chargeLimitActive,
-                    isDarkMenuBar: colorScheme == .dark
-                ))
+                Image(nsImage: cachedPreviewImage(isDark: colorScheme == .dark))
                 .frame(height: 18)
                 Text(theme.rawValue)
                     .font(.system(size: 10, weight: isSelected ? .semibold : .medium))

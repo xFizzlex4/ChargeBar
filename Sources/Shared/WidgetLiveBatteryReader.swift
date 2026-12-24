@@ -78,9 +78,14 @@ enum WidgetLiveBatteryReader {
 
         var temp: Double?
         if let raw = intVal(props, "VirtualTemperature") ?? intVal(props, "Temperature") ?? intVal(data, "Temperature") {
-            let centi = Double(raw) / 100
-            let deciK = Double(raw) / 10 - 273.15
-            if centi > 0, centi < 95 { temp = centi } else if deciK > 0, deciK < 95 { temp = deciK }
+            if raw > 10_000 {
+                let centiK = Double(raw) / 100 - 273.15
+                if (-20.0...120.0).contains(centiK) { temp = centiK }
+            } else {
+                let centi = Double(raw) / 100
+                let deciK = Double(raw) / 10 - 273.15
+                if centi > 0, centi < 95 { temp = centi } else if deciK > 0, deciK < 95 { temp = deciK }
+            }
         }
 
         let basis = nominal > 0 ? nominal : rawMax

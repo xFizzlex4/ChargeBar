@@ -2,7 +2,7 @@ import Foundation
 import ServiceManagement
 
 /// Display options for the live wattage readout in the menu bar.
-public struct MenuBarWattageConfig: Equatable, Sendable {
+public struct MenuBarWattageConfig: Codable, Equatable, Sendable {
     public var showWattageInMenuBar: Bool
     /// 0, 1, or 2.
     public var decimalPlaces: Int
@@ -35,6 +35,20 @@ public struct MenuBarWattageConfig: Equatable, Sendable {
         self.fixedWidth = fixedWidth
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case showWattageInMenuBar, decimalPlaces, updateIntervalSeconds, fixedWidth
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = MenuBarWattageConfig.default
+        let show = try c.decodeIfPresent(Bool.self, forKey: .showWattageInMenuBar) ?? d.showWattageInMenuBar
+        let dec = try c.decodeIfPresent(Int.self, forKey: .decimalPlaces) ?? d.decimalPlaces
+        let interval = try c.decodeIfPresent(Double.self, forKey: .updateIntervalSeconds) ?? d.updateIntervalSeconds
+        let fixed = try c.decodeIfPresent(Bool.self, forKey: .fixedWidth) ?? d.fixedWidth
+        self.init(showWattageInMenuBar: show, decimalPlaces: dec, updateIntervalSeconds: interval, fixedWidth: fixed)
+    }
+
     public static func load(from defaults: UserDefaults = .standard) -> MenuBarWattageConfig {
         let d = MenuBarWattageConfig.default
         return MenuBarWattageConfig(
@@ -59,6 +73,15 @@ public struct MenuBarWattageConfig: Equatable, Sendable {
 
     public func formattedWatts(for snapshot: BatterySnapshot) -> String {
         String(format: "%.*fW", decimalPlaces, Self.watts(for: snapshot))
+    }
+
+    public func formattedWatts(value: Double) -> String {
+        String(format: "%.*fW", decimalPlaces, max(0, value))
+    }
+
+    /// Static example readout for Settings so the settings view never subscribes to live ticks.
+    public var formattedPreview: String {
+        String(format: "%.*fW", decimalPlaces, 12.42)
     }
 
     /// Widest string the fixed layout reserves room for, per decimal setting.

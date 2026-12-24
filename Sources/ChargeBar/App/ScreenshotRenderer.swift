@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import SwiftUI
 
@@ -41,7 +42,7 @@ enum ScreenshotRenderer {
             (
                 "dynamic-island-alert.png",
                 AnyView(DynamicIslandPreviewCanvas()),
-                CGSize(width: 760, height: 420)
+                CGSize(width: 760, height: 300)
             ),
         ]
 
@@ -91,8 +92,6 @@ enum ScreenshotRenderer {
         c.chargeLimit.config = ChargeLimitConfig(
             enabled: true,
             limitPercent: 80,
-            sailingEnabled: true,
-            sailingDriftPercent: 5,
             autoDischargeEnabled: true,
             topUpTo100Active: false,
             magSafeLEDEnabled: true
@@ -367,101 +366,59 @@ private struct PopoverBackdrop: View {
     }
 }
 
-private struct DynamicIslandPreviewCanvas: View {
+private struct NotchAlertPreviewBackdrop: View {
+    let payload: ActiveAlertPayload
+    let geometry: NotchGeometry
+
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             LinearGradient(
-                colors: [
-                    Color(red: 0.07, green: 0.09, blue: 0.14),
-                    Color(red: 0.04, green: 0.05, blue: 0.08),
-                    Color(red: 0.09, green: 0.05, blue: 0.08),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                colors: [Color(red: 0.20, green: 0.26, blue: 0.38), Color(red: 0.10, green: 0.12, blue: 0.18)],
+                startPoint: .top,
+                endPoint: .bottom
             )
-
-            ScreenGlowView(color: Color(hex: "#FF453A"), intensity: 0.85, staticActive: true)
-                .padding(8)
-
-            VStack(spacing: 28) {
-                // Top simulated menu bar
-                HStack {
-                    Text("ChargeBar")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-                    Spacer()
-                    HStack(spacing: 8) {
-                        Text("15%")
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.red.opacity(0.32), in: RoundedRectangle(cornerRadius: 5))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .strokeBorder(Color.red.opacity(0.9), lineWidth: 1)
-                            )
-                            .foregroundStyle(.red)
-                        Text("Sun 6:25 PM")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
-                }
-                .padding(.horizontal, 18)
-                .frame(height: 28)
-                .background(Color.black.opacity(0.45))
-
-                VStack(spacing: 20) {
-                    DynamicIslandPillView(
-                        payload: ActiveAlertPayload(
-                            title: "Low Battery",
-                            subtitle: "Plug in soon, ~38 min left at 14.2 W",
-                            badgeText: "15%",
-                            sfSymbol: "battery.25percent",
-                            colorHex: "#FF453A",
-                            position: .topCenter,
-                            glowEnabled: true,
-                            glowIntensity: 0.85,
-                            persistent: true
-                        ),
-                        initiallyAppeared: true,
-                        onDismiss: {}
-                    )
-
-                    DynamicIslandPillView(
-                        payload: ActiveAlertPayload(
-                            title: "Charge Limit Reached",
-                            subtitle: "Held at 80% in Sailing Mode",
-                            badgeText: "80%",
-                            sfSymbol: "leaf.fill",
-                            colorHex: "#30D158",
-                            position: .topCenter,
-                            glowEnabled: false,
-                            glowIntensity: 0,
-                            persistent: false
-                        ),
-                        initiallyAppeared: true,
-                        onDismiss: {}
-                    )
-
-                    DynamicIslandPillView(
-                        payload: ActiveAlertPayload(
-                            title: "AirPods Pro Low",
-                            subtitle: "Case at 18% (Left 84%, Right 82%)",
-                            badgeText: "18%",
-                            sfSymbol: "airpodspro",
-                            colorHex: "#FF9F0A",
-                            position: .topCenter,
-                            glowEnabled: false,
-                            glowIntensity: 0,
-                            persistent: false
-                        ),
-                        initiallyAppeared: true,
-                        onDismiss: {}
-                    )
-                }
-
-                Spacer()
+            // Simulated menu bar
+            Rectangle()
+                .fill(Color.black.opacity(0.28))
+                .frame(height: max(24, geometry.notchHeight))
+            NotchBlendedAlertView(
+                payload: payload,
+                geometry: geometry,
+                animState: NotchAlertAnimationState(expanded: true),
+                onDismiss: {}
+            )
+            if geometry.hasNotch {
+                // Physical camera notch drawn on top, exactly as the hardware covers it.
+                Rectangle()
+                    .fill(Color.black)
+                    .frame(width: geometry.notchWidth, height: geometry.notchHeight)
             }
         }
     }
 }
+
+private struct DynamicIslandPreviewCanvas: View {
+    private func payload(_ title: String, _ subtitle: String, _ badge: String, _ symbol: String, _ hex: String) -> ActiveAlertPayload {
+        ActiveAlertPayload(
+            title: title, subtitle: subtitle, badgeText: badge, sfSymbol: symbol, colorHex: hex,
+            position: .topCenter, glowEnabled: false, glowIntensity: 0, persistent: false
+        )
+    }
+
+    var body: some View {
+        let notched = NotchGeometry(hasNotch: true, notchWidth: 185, notchHeight: 32)
+        let plain = NotchGeometry(hasNotch: false, notchWidth: 184, notchHeight: 0)
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                NotchAlertPreviewBackdrop(payload: payload("Charge Limit Reached", "Holding at 80% on adapter power", "80%", "leaf.fill", "#30D158"), geometry: notched)
+                NotchAlertPreviewBackdrop(payload: payload("Low Battery", "Plug in soon", "15%", "battery.25percent", "#FF453A"), geometry: notched)
+            }
+            HStack(spacing: 0) {
+                NotchAlertPreviewBackdrop(payload: payload("AirPods Pro Low", "Case at 18%", "18%", "airpodspro", "#FF9F0A"), geometry: plain)
+                NotchAlertPreviewBackdrop(payload: payload("Charger Connected", "AC", "AC", "bolt.fill", "#30D158"), geometry: plain)
+            }
+        }
+    }
+}
+
+#endif

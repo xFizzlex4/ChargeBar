@@ -142,6 +142,7 @@ public enum DeviceCategory: String, Codable, CaseIterable, Sendable {
     case playstationController
     case xboxController
     case gameController
+    case razerBasilisk
 
     public var sfSymbol: String {
         switch self {
@@ -158,8 +159,16 @@ public enum DeviceCategory: String, Codable, CaseIterable, Sendable {
         case .playstationController: return "playstation.logo"
         case .xboxController: return "xbox.logo"
         case .watch: return "applewatch"
+        case .razerBasilisk: return "magicmouse"
         case .other: return "bolt.batteryblock"
         }
+    }
+
+    /// Unknown raw values (for example from a newer build) decode as .other instead of
+    /// failing the whole snapshot.
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = DeviceCategory(rawValue: raw) ?? .other
     }
 }
 
@@ -268,7 +277,7 @@ public struct EnergyHistoryPoint: Codable, Equatable, Sendable {
 }
 
 public struct EnergyAppSample: Codable, Equatable, Identifiable, Sendable {
-    public var id: String { bundleId }
+    public var id: String { "\(bundleId)#\(pid)" }
     public var pid: Int32
     public var bundleId: String
     public var name: String
@@ -453,8 +462,6 @@ public struct AlertProfile: Codable, Equatable, Identifiable, Sendable {
 public struct ChargeLimitConfig: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var limitPercent: Int
-    public var sailingEnabled: Bool
-    public var sailingDriftPercent: Int
     public var autoDischargeEnabled: Bool
     public var topUpTo100Active: Bool
     public var magSafeLEDEnabled: Bool
@@ -462,23 +469,29 @@ public struct ChargeLimitConfig: Codable, Equatable, Sendable {
     public init(
         enabled: Bool = false,
         limitPercent: Int = 80,
-        sailingEnabled: Bool = true,
-        sailingDriftPercent: Int = 5,
         autoDischargeEnabled: Bool = false,
         topUpTo100Active: Bool = false,
         magSafeLEDEnabled: Bool = true
     ) {
         self.enabled = enabled
         self.limitPercent = min(100, max(50, limitPercent))
-        self.sailingEnabled = sailingEnabled
-        self.sailingDriftPercent = min(20, max(1, sailingDriftPercent))
         self.autoDischargeEnabled = autoDischargeEnabled
         self.topUpTo100Active = topUpTo100Active
         self.magSafeLEDEnabled = magSafeLEDEnabled
     }
 
-    public var sailingFloorPercent: Int {
-        max(45, limitPercent - sailingDriftPercent)
+    private enum CodingKeys: String, CodingKey {
+        case enabled, limitPercent, autoDischargeEnabled, topUpTo100Active, magSafeLEDEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        let rawLimit = try c.decodeIfPresent(Int.self, forKey: .limitPercent) ?? 80
+        self.limitPercent = min(100, max(50, rawLimit))
+        self.autoDischargeEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoDischargeEnabled) ?? false
+        self.topUpTo100Active = try c.decodeIfPresent(Bool.self, forKey: .topUpTo100Active) ?? false
+        self.magSafeLEDEnabled = try c.decodeIfPresent(Bool.self, forKey: .magSafeLEDEnabled) ?? true
     }
 }
 

@@ -413,6 +413,7 @@ extension DeviceBattery {
         case .trackpad: return "Trackpad"
         case .keyboard: return "Keyboard"
         case .mouse: return "Mouse"
+        case .razerBasilisk: return "Basilisk"
         case .iPhone: return "iPhone"
         case .iPad: return "iPad"
         case .watch: return "Watch"
@@ -575,6 +576,8 @@ struct RingGauge: View {
     let symbol: String
     var charging = false
     var badgeSize: CGFloat = 15
+    /// When set to a category with a custom vector glyph (Razer Basilisk), it replaces the SF Symbol.
+    var category: DeviceCategory? = nil
 
     @Environment(\.widgetPalette) private var p
 
@@ -591,10 +594,16 @@ struct RingGauge: View {
                 .rotationEffect(.degrees(-90))
                 .frame(width: path, height: path)
                 .widgetAccentable()
-            Image(systemName: symbol)
-                .font(.system(size: diameter * 0.40, weight: .regular))
-                .foregroundStyle(p.primary)
-                .widgetAccentable()
+            Group {
+                if let category, category.usesCustomGlyph {
+                    DeviceCategoryIcon(category: category, size: diameter * 0.40)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: diameter * 0.40, weight: .regular))
+                }
+            }
+            .foregroundStyle(p.primary)
+            .widgetAccentable()
             if charging {
                 ChargingBadge(size: badgeSize)
                     .offset(x: path / 2 * 0.7071, y: path / 2 * 0.7071)
@@ -668,6 +677,7 @@ struct DeviceBadge: View {
     let symbol: String
     let size: CGFloat
     let radius: CGFloat
+    var category: DeviceCategory? = nil
     @Environment(\.widgetPalette) private var p
 
     var body: some View {
@@ -675,10 +685,16 @@ struct DeviceBadge: View {
             .fill(p.badge)
             .frame(width: size, height: size)
             .overlay(
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.5, weight: .medium))
-                    .foregroundStyle(p.primary)
-                    .widgetAccentable()
+                Group {
+                    if let category, category.usesCustomGlyph {
+                        DeviceCategoryIcon(category: category, size: size * 0.5, weight: .medium)
+                    } else {
+                        Image(systemName: symbol)
+                            .font(.system(size: size * 0.5, weight: .medium))
+                    }
+                }
+                .foregroundStyle(p.primary)
+                .widgetAccentable()
             )
     }
 }
@@ -924,7 +940,7 @@ struct CompactSlotRing: View {
             case .device(let dev):
                 RingGauge(pct: dev.percentage, diameter: diameter, stroke: 3.5,
                           tone: tone(percentage: dev.lowestReportedPercentage, isCharging: dev.isCharging),
-                          symbol: dev.widgetSymbol, charging: dev.isCharging, badgeSize: 10)
+                          symbol: dev.widgetSymbol, charging: dev.isCharging, badgeSize: 10, category: dev.category)
                     .opacity(dev.isConnected ? 1 : 0.55)
                 Text(dev.percentageLabel)
                     .font(.system(size: 11, weight: .semibold))
@@ -1125,7 +1141,7 @@ struct ConnectedDeviceRow: View {
         let pct = device.percentage
         let t = tone(percentage: device.lowestReportedPercentage, isCharging: device.isCharging)
         HStack(spacing: 9) {
-            DeviceBadge(symbol: device.widgetSymbol, size: 24, radius: 7)
+            DeviceBadge(symbol: device.widgetSymbol, size: 24, radius: 7, category: device.category)
             if device.category == .airPods || device.hasSubLevels, let subs = device.subLevels, device.hasSubLevels {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(device.name)
@@ -1210,7 +1226,7 @@ struct RingTile: View {
         VStack(spacing: 0) {
             RingGauge(pct: device.percentage, diameter: diameter, stroke: stroke,
                       tone: tone(percentage: device.lowestReportedPercentage, isCharging: device.isCharging),
-                      symbol: device.widgetSymbol, charging: device.isCharging, badgeSize: badge)
+                      symbol: device.widgetSymbol, charging: device.isCharging, badgeSize: badge, category: device.category)
             Text("\(pct)%")
                 .font(.system(size: pctSize, weight: pctSize > 12 ? .bold : .semibold))
                 .monospacedDigit()
@@ -1290,7 +1306,7 @@ struct AllMediumBarsView: View {
         let t = tone(percentage: low, isCharging: dev.isCharging)
         let subs = dev.hasSubLevels ? dev.subLevels : nil
         return HStack(spacing: 8) {
-            DeviceBadge(symbol: dev.widgetSymbol, size: 22, radius: 6.5)
+            DeviceBadge(symbol: dev.widgetSymbol, size: 22, radius: 6.5, category: dev.category)
             HStack(spacing: 3) {
                 Text(dev.name)
                     .font(.system(size: 12.5, weight: .semibold))
@@ -1432,7 +1448,7 @@ struct AllLargeListView: View {
         let status = statusText(dev)
         let macLimit = dev.category == .mac && payload.chargeLimit.enabled && !payload.chargeLimit.topUpTo100Active
         return HStack(spacing: 10) {
-            DeviceBadge(symbol: dev.widgetSymbol, size: 26, radius: 7.5)
+            DeviceBadge(symbol: dev.widgetSymbol, size: 26, radius: 7.5, category: dev.category)
             VStack(alignment: .leading, spacing: 2) {
                 Text(dev.name)
                     .font(.system(size: 13, weight: .semibold))

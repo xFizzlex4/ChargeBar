@@ -17,7 +17,7 @@ public struct MenuBarSettingsSection: View {
                     Text("Menu Bar")
                         .font(.system(size: 12, weight: .semibold))
                     Spacer()
-                    Text(coordinator.wattageConfig.formattedWatts(for: coordinator.battery))
+                    Text(coordinator.wattageConfig.formattedPreview)
                         .font(.system(size: 12, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)

@@ -1,5 +1,6 @@
 import Foundation
 import IOKit
+import Security
 
 // MARK: - Low-Level AppleSMC Bridge (80-byte SMCKeyData_t)
 
@@ -102,6 +103,34 @@ private final class AppleSMCController {
         return (kr, output)
     }
 
+
+    /// Size of an SMC key on this Mac, or nil when the key is missing, unreadable,
+    /// or a zero size placeholder (as CH0B/CH0C/CHTE/CH0I are on newer firmware).
+    func keySize(_ key: String) -> UInt32? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard connection != 0 else { return nil }
+        var infoIn = SMCKeyData()
+        infoIn.key = fourCharCode(key)
+        infoIn.data8 = Self.kSMCCmdReadKeyInfo
+        let (kr, infoOut) = callSMC(&infoIn)
+        guard kr == kIOReturnSuccess, infoOut.result == 0, infoOut.keyInfo.dataSize > 0 else { return nil }
+        return infoOut.keyInfo.dataSize
+    }
+
+    func keyExists(_ key: String, size: UInt32) -> Bool {
+        keySize(key) == size
+    }
+
+    private func error(_ message: String) -> Error {
+        NSError(domain: "ChargeBarHelper", code: 5, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    private func describe(_ result: Result<Void, Error>) -> String {
+        if case .failure(let e) = result { return e.localizedDescription }
+        return "ok"
+    }
+
     func readKey(_ key: String) -> Result<Data, Error> {
         lock.lock()
         defer { lock.unlock() }
@@ -113,7 +142,7 @@ private final class AppleSMCController {
         infoIn.key = code
         infoIn.data8 = Self.kSMCCmdReadKeyInfo
         let (kr1, infoOut) = callSMC(&infoIn)
-        guard kr1 == kIOReturnSuccess, infoOut.keyInfo.dataSize > 0 else {
+        guard kr1 == kIOReturnSuccess, infoOut.result == 0, infoOut.keyInfo.dataSize > 0 else {
             return .failure(NSError(domain: "ChargeBarHelper", code: 2, userInfo: [NSLocalizedDescriptionKey: "SMC key \(key) not found"]))
         }
 
@@ -122,7 +151,7 @@ private final class AppleSMCController {
         readIn.keyInfo.dataSize = infoOut.keyInfo.dataSize
         readIn.data8 = Self.kSMCCmdReadBytes
         let (kr2, readOut) = callSMC(&readIn)
-        guard kr2 == kIOReturnSuccess else {
+        guard kr2 == kIOReturnSuccess, readOut.result == 0 else {
             return .failure(NSError(domain: "ChargeBarHelper", code: 3, userInfo: [NSLocalizedDescriptionKey: "SMC read \(key) failed (\(kr2))"]))
         }
         let bytes = withUnsafeBytes(of: readOut.bytes) { Data($0.prefix(Int(infoOut.keyInfo.dataSize))) }
@@ -140,7 +169,7 @@ private final class AppleSMCController {
         infoIn.key = code
         infoIn.data8 = Self.kSMCCmdReadKeyInfo
         let (kr1, infoOut) = callSMC(&infoIn)
-        guard kr1 == kIOReturnSuccess, infoOut.keyInfo.dataSize > 0 else {
+        guard kr1 == kIOReturnSuccess, infoOut.result == 0, infoOut.keyInfo.dataSize > 0 else {
             return .failure(NSError(domain: "ChargeBarHelper", code: 2, userInfo: [NSLocalizedDescriptionKey: "SMC key \(key) unavailable on this Mac"]))
         }
 
@@ -153,38 +182,68 @@ private final class AppleSMCController {
                 dst[i] = bytes[i]
             }
         }
-        let (kr2, _) = callSMC(&writeIn)
-        guard kr2 == kIOReturnSuccess else {
+        let (kr2, writeOut) = callSMC(&writeIn)
+        guard kr2 == kIOReturnSuccess, writeOut.result == 0 else {
             return .failure(NSError(domain: "ChargeBarHelper", code: 4, userInfo: [NSLocalizedDescriptionKey: "SMC write \(key) failed (\(kr2))"]))
         }
         return .success(())
     }
 
-    /// Sets charging enabled/disabled across Apple Silicon (CH0B/CH0C/CHWA) and Intel (BCLM/CH0B).
+    /// Sets charging enabled/disabled using whichever SMC charging keys this Mac has.
+    /// Newer Apple Silicon: CHTE (4 bytes). M1 to M3 Apple Silicon: CH0B / CH0C (1 byte).
+    /// Intel: BCLM (1 byte) when no charging inhibit key exists.
     func setChargingEnabled(_ enabled: Bool) -> Result<Void, Error> {
-        #if arch(arm64)
-        let val: UInt8 = enabled ? 0x00 : 0x02
-        let r1 = writeKey("CH0B", bytes: [val])
-        _ = writeKey("CH0C", bytes: [val])
-        return r1
-        #else
-        if enabled {
-            _ = writeKey("CH0B", bytes: [0x00])
-            return writeKey("BCLM", bytes: [100])
-        } else {
-            _ = writeKey("CH0B", bytes: [0x02])
-            return writeKey("BCLM", bytes: [80])
+        var attempted: [String] = []
+        var failures: [String] = []
+
+        if keyExists("CHTE", size: 4) {
+            attempted.append("CHTE")
+            let r = writeKey("CHTE", bytes: enabled ? [0x00, 0x00, 0x00, 0x00] : [0x01, 0x00, 0x00, 0x00])
+            if case .failure = r { failures.append("CHTE: \(describe(r))") }
         }
-        #endif
+
+        let inhibit: UInt8 = enabled ? 0x00 : 0x02
+        for key in ["CH0B", "CH0C"] where keyExists(key, size: 1) {
+            attempted.append(key)
+            let r = writeKey(key, bytes: [inhibit])
+            if case .failure = r { failures.append("\(key): \(describe(r))") }
+        }
+
+        if attempted.isEmpty, keyExists("BCLM", size: 1) {
+            // BCLM is a charge ceiling: 100 lets it charge fully, 1 stops charging
+            // once the battery is above 1%, which it always is when the limit is reached.
+            attempted.append("BCLM")
+            let r = writeKey("BCLM", bytes: [enabled ? 100 : 1])
+            if case .failure = r { failures.append("BCLM: \(describe(r))") }
+        }
+
+        if attempted.isEmpty {
+            return .failure(error("No writable SMC charging keys on this Mac"))
+        }
+        if failures.count == attempted.count {
+            return .failure(error(failures.joined(separator: "; ")))
+        }
+        return .success(())
     }
 
-    /// Forces battery discharge while plugged in (CH0I = 0x01 disconnects adapter input).
+    /// Forces battery discharge while plugged in by cutting adapter input.
+    /// Newer Apple Silicon: CHIE (0x08). Older Apple Silicon / Intel: CH0I (0x01).
     func setAdapterDisabled(_ disabled: Bool) -> Result<Void, Error> {
-        return writeKey("CH0I", bytes: [disabled ? 0x01 : 0x00])
+        if keyExists("CHIE", size: 1) {
+            return writeKey("CHIE", bytes: [disabled ? 0x08 : 0x00])
+        }
+        if keyExists("CH0I", size: 1) {
+            return writeKey("CH0I", bytes: [disabled ? 0x01 : 0x00])
+        }
+        return .failure(error("Adapter control is not available on this Mac"))
     }
 
     /// Controls MagSafe LED (ACLC: 0 = system, 3 = green, 4 = amber).
     func setMagSafeLED(_ mode: Int) -> Result<Void, Error> {
+        guard keyExists("ACLC", size: 1) else {
+            // No MagSafe LED on this Mac. Nothing to do, so report success.
+            return .success(())
+        }
         let clamped = UInt8(max(0, min(4, mode)))
         return writeKey("ACLC", bytes: [clamped])
     }
@@ -194,8 +253,31 @@ private final class AppleSMCController {
 
 final class HelperService: NSObject, NSXPCListenerDelegate, ChargeBarHelperProtocol {
     private let smc = AppleSMCController()
+    private let callerRequirement: String = HelperService.buildCallerRequirement()
+
+    /// Builds an XPC code signing requirement from this helper's own signing identity
+    /// so only the matching ChargeBar app bundle (and Team ID when signed) can connect.
+    private static func buildCallerRequirement() -> String {
+        var selfCode: SecCode?
+        guard SecCodeCopySelf([], &selfCode) == errSecSuccess, let code = selfCode else {
+            return #"identifier "app.chargebar.mac""#
+        }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let sCode = staticCode else {
+            return #"identifier "app.chargebar.mac""#
+        }
+        var infoCF: CFDictionary?
+        guard SecCodeCopySigningInformation(sCode, SecCSFlags(rawValue: kSecCSSigningInformation), &infoCF) == errSecSuccess,
+              let info = infoCF as? [String: Any],
+              let teamID = info[kSecCodeInfoTeamIdentifier as String] as? String,
+              !teamID.isEmpty else {
+            return #"identifier "app.chargebar.mac""#
+        }
+        return #"identifier "app.chargebar.mac" and certificate leaf[subject.OU] = "\(teamID)""#
+    }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection newConnection: NSXPCConnection) -> Bool {
+        newConnection.setCodeSigningRequirement(callerRequirement)
         newConnection.exportedInterface = NSXPCInterface(with: ChargeBarHelperProtocol.self)
         newConnection.exportedObject = self
         newConnection.resume()
@@ -234,13 +316,51 @@ final class HelperService: NSObject, NSXPCListenerDelegate, ChargeBarHelperProto
         }
     }
 
-    func readSMCKey(_ key: String, reply: @escaping (NSData?, String?) -> Void) {
-        switch smc.readKey(key) {
-        case .success(let data):
-            reply(data as NSData, nil)
-        case .failure(let err):
-            reply(nil, err.localizedDescription)
+    /// Energy Mode writes need root (pmset refuses unprivileged callers, and
+    /// powerd requires a private entitlement for IOPMSetEnergyModePreference),
+    /// so the root helper runs pmset with fixed arguments only.
+    private func runPmset(_ arguments: [String]) -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+        } catch {
+            return (-1, "Could not run pmset: \(error.localizedDescription)")
         }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (process.terminationStatus, output)
+    }
+
+    func setPowerMode(_ mode: Int, onAC: Bool, reply: @escaping (Bool, String?) -> Void) {
+        guard (0...2).contains(mode) else {
+            reply(false, "Unknown Energy Mode")
+            return
+        }
+        let scope = onAC ? "-c" : "-b"
+        let primary = runPmset([scope, "powermode", String(mode)])
+        if primary.status == 0 {
+            reply(true, nil)
+            return
+        }
+        // Intel and older macOS builds expose lowpowermode (0/1) instead of powermode.
+        if mode == 0 || mode == 1 {
+            let fallback = runPmset([scope, "lowpowermode", String(mode)])
+            if fallback.status == 0 {
+                reply(true, nil)
+                return
+            }
+            let msg = fallback.output.isEmpty ? "pmset failed (\(fallback.status))" : fallback.output
+            reply(false, msg)
+            return
+        }
+        let msg = primary.output.isEmpty ? "pmset failed (\(primary.status))" : primary.output
+        reply(false, msg)
     }
 }
 

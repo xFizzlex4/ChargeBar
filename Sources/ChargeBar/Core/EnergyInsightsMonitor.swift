@@ -28,7 +28,16 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
         // History is loaded on the first sample instead of at launch.
     }
 
+    private static let persistInterval: TimeInterval = 1800
+    private static let maxSamplesPerApp = 200
+    private static let retentionSeconds: TimeInterval = 30 * 24 * 3600
+
     private var historyLoaded = false
+    private var historyDirty = false
+
+    private static func isPersistableBundleID(_ id: String) -> Bool {
+        !id.isEmpty && !id.hasPrefix("pid.") && !id.hasPrefix("pid:")
+    }
 
     private func ensureHistoryLoaded() {
         guard !historyLoaded else { return }
@@ -46,12 +55,42 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
         }
     }
 
+    /// Flushes any pending energy history before the app terminates.
+    public func flushHistoryOnQuit() {
+        guard historyLoaded else { return }
+        _ = persistHistory(now: Date(), force: true)
+    }
+
     private func historyFileURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let dir = base.appendingPathComponent("ChargeBar", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("energy-history.json")
+    }
+
+    private func compactHistory(now: Date) -> Bool {
+        let cutoff = now.addingTimeInterval(-Self.retentionSeconds)
+        var compacted: [String: [EnergyHistoryPoint]] = [:]
+        var changed = false
+        for (bundle, points) in history {
+            guard Self.isPersistableBundleID(bundle) else {
+                changed = true
+                continue
+            }
+            let recent = points.filter { $0.timestamp >= cutoff }
+            if recent.isEmpty {
+                changed = true
+                continue
+            }
+            let capped = recent.count > Self.maxSamplesPerApp
+                ? Array(recent.suffix(Self.maxSamplesPerApp))
+                : recent
+            if capped.count != points.count { changed = true }
+            compacted[bundle] = capped
+        }
+        if changed { history = compacted }
+        return changed
     }
 
     private func loadHistory() {
@@ -61,32 +100,33 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
         dec.dateDecodingStrategy = .iso8601
         if let loaded = try? dec.decode(PersistedEnergyHistory.self, from: data) {
             history = loaded.perBundle
+            if compactHistory(now: Date()) {
+                historyDirty = true
+            }
         }
     }
 
     private func persistHistoryIfNeeded(now: Date) {
-        _ = persistHistory(now: now, force: false)
+        if persistHistory(now: now, force: false) {
+            // Persisted cleanly; nothing extra needed.
+        }
     }
 
     /// Returns true when the on-disk history is current (written now or nothing pending).
     @discardableResult
     private func persistHistory(now: Date, force: Bool) -> Bool {
+        guard historyDirty else { return true }
         if !force {
-            guard now.timeIntervalSince(lastPersistDate) >= 60 else { return false }
-        } else if lastPersistDate == .distantPast && history.isEmpty {
-            return true
+            guard now.timeIntervalSince(lastPersistDate) >= Self.persistInterval else { return false }
         }
-        lastPersistDate = now
-        let cutoff = now.addingTimeInterval(-30 * 24 * 3600)
-        for (bundle, points) in history {
-            let trimmed = points.filter { $0.timestamp >= cutoff }
-            history[bundle] = Array(trimmed.suffix(720))
-        }
+        _ = compactHistory(now: now)
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         guard let data = try? enc.encode(PersistedEnergyHistory(perBundle: history)) else { return false }
         do {
             try data.write(to: historyFileURL(), options: .atomic)
+            lastPersistDate = now
+            historyDirty = false
             return true
         } catch {
             return false
@@ -193,16 +233,19 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
             // Same history bookkeeping as the full path, without allocating results.
             let totalScore = max(0.0001, deltas.reduce(0.0) { $0 + $1.rawScore })
             let allocatableWatts = max(0.5, systemLoadWatts * 0.75)
-            for d in deltas where d.rawScore > 0.05 {
+            for d in deltas where d.rawScore > 0.05 && Self.isPersistableBundleID(d.bundleId) {
                 let estWatts = d.energyWattsDirect > 0.01
                     ? min(systemLoadWatts, d.energyWattsDirect)
                     : (d.rawScore / totalScore) * allocatableWatts
                 var pts = history[d.bundleId] ?? []
                 pts.append(EnergyHistoryPoint(timestamp: now, score: d.rawScore, watts: estWatts))
-                history[d.bundleId] = Array(pts.suffix(720))
+                history[d.bundleId] = Array(pts.suffix(Self.maxSamplesPerApp))
+                historyDirty = true
             }
-            persistHistoryIfNeeded(now: now)
-            releaseHistoryWhileIdle()
+            if persistHistory(now: now, force: false) {
+                history.removeAll()
+                historyLoaded = false
+            }
             return []
         }
 
@@ -215,10 +258,11 @@ public final class EnergyInsightsMonitor: @unchecked Sendable {
                 ? min(systemLoadWatts, d.energyWattsDirect)
                 : (d.rawScore / totalScore) * allocatableWatts
 
-            var pts = history[d.bundleId] ?? []
-            if d.rawScore > 0.05 {
+            var pts = Self.isPersistableBundleID(d.bundleId) ? (history[d.bundleId] ?? []) : []
+            if d.rawScore > 0.05 && Self.isPersistableBundleID(d.bundleId) {
                 pts.append(EnergyHistoryPoint(timestamp: now, score: d.rawScore, watts: estWatts))
-                history[d.bundleId] = Array(pts.suffix(720))
+                history[d.bundleId] = Array(pts.suffix(Self.maxSamplesPerApp))
+                historyDirty = true
             }
 
             let baseline: Double

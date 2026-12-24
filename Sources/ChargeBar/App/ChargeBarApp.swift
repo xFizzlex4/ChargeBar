@@ -123,6 +123,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func deviceSymbolImage(_ device: DeviceBattery, dark: Bool) -> CGImage? {
         let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
             .applying(NSImage.SymbolConfiguration(paletteColors: [dark ? .white : .black]))
+        if device.category.usesCustomGlyph {
+            let scale = statusItem.button?.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+            return DeviceCategoryIconImage.customCGImage(for: device.category, side: 13, color: dark ? .white : .black, scale: scale)
+        }
         guard let img = NSImage(systemSymbolName: device.category.sfSymbol, accessibilityDescription: device.name)?
             .withSymbolConfiguration(config) else { return nil }
         var r = NSRect(origin: .zero, size: img.size)
@@ -132,9 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func updateStatusBarIcon() {
         guard let button = statusItem.button else { return }
         let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let limitActive = coordinator.chargeLimit.config.enabled && (
-            coordinator.chargeLimit.careState == .heldAtLimit || coordinator.chargeLimit.careState == .sailing
-        )
+        let limitActive = coordinator.chargeLimit.config.enabled && coordinator.chargeLimit.careState == .heldAtLimit
         let cfg = coordinator.wattageConfig
         let b = coordinator.latestBattery
         let theme = coordinator.menuBarTheme
@@ -393,7 +395,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             item.target = self
             item.representedObject = dev.id
             item.state = coordinator.menuBarPinnedDevice == dev.id ? .on : .off
-            if let img = NSImage(systemSymbolName: dev.category.sfSymbol, accessibilityDescription: nil) {
+            if let img = DeviceCategoryIconImage.customTemplateImage(for: dev.category, side: 14)
+                ?? NSImage(systemSymbolName: dev.category.sfSymbol, accessibilityDescription: nil) {
                 img.size = NSSize(width: 14, height: 14)
                 item.image = img
             }
@@ -405,10 +408,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         menu.addItem(.separator())
 
+        let energy = coordinator.energyMode
+        energy.refresh()
+        if energy.isAvailable {
+            let modes = NSMenu()
+            let source = NSMenuItem(title: energy.sourceLabel, action: nil, keyEquivalent: "")
+            source.isEnabled = false
+            modes.addItem(source)
+            modes.addItem(.separator())
+            for mode in energy.availableModes {
+                let item = NSMenuItem(title: mode.title, action: #selector(setEnergyMode(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = mode.rawValue
+                item.state = energy.currentMode == mode ? .on : .off
+                item.isEnabled = energy.canSwitch && !energy.isSwitching
+                modes.addItem(item)
+            }
+            if let message = energy.statusMessage {
+                modes.addItem(.separator())
+                let status = NSMenuItem(title: message, action: nil, keyEquivalent: "")
+                status.isEnabled = false
+                modes.addItem(status)
+            }
+            let energyItem = NSMenuItem(title: "Energy Mode: \(energy.currentMode.title)", action: nil, keyEquivalent: "")
+            energyItem.submenu = modes
+            menu.addItem(energyItem)
+        }
+
         #if !MAS
-        let topUp = NSMenuItem(title: "Top Up to 100%", action: #selector(toggleTopUp(_:)), keyEquivalent: "")
+        let topUpActive = coordinator.chargeLimit.config.topUpTo100Active
+        let topUp = NSMenuItem(title: topUpActive ? "Cancel Top-Up (100%)" : "Top Up to 100%", action: #selector(toggleTopUp(_:)), keyEquivalent: "")
         topUp.target = self
-        topUp.state = coordinator.chargeLimit.config.topUpTo100Active ? .on : .off
+        topUp.state = topUpActive ? .on : .off
+        topUp.isEnabled = topUpActive || coordinator.latestBattery.isPluggedIn
         menu.addItem(topUp)
         #endif
 
@@ -470,9 +502,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.appearance = appearance
     }
 
+    @objc private func setEnergyMode(_ sender: NSMenuItem) {
+        guard let mode = MacEnergyMode(rawValue: sender.tag) else { return }
+        coordinator.energyMode.select(mode)
+    }
+
     @objc private func toggleTopUp(_ sender: Any?) {
-        coordinator.chargeLimit.toggleTopUpTo100()
-        coordinator.refreshFull()
+        coordinator.toggleTopUpTo100()
     }
 
     @objc private func setPinnedDevice(_ sender: NSMenuItem) {
@@ -518,7 +554,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         coordinator.popoverDidClose()
         // Drop the SwiftUI hierarchy and the popover window so their view graph,
-        // layer backing stores, and rendering surfaces are released while closed.
+        // layer backing stores, and rendering surfaces are freed while closed.
         // NSPopover keeps its window and the hosting view alive after closing, so
         // drop the whole popover and build a fresh empty one for the next open.
         popover.delegate = nil
@@ -534,12 +570,15 @@ final class DiagnosticsScanBox: @unchecked Sendable {
 @main
 enum ChargeBarMain {
     static func main() {
+        #if DEBUG
         if let idx = CommandLine.arguments.firstIndex(of: "--render-screenshots"), idx + 1 < CommandLine.arguments.count {
             let outDir = CommandLine.arguments[idx + 1]
             MainActor.assumeIsolated {
                 ScreenshotRenderer.renderAll(to: outDir)
             }
-        } else if CommandLine.arguments.contains("--diagnostics") {
+        }
+        #endif
+        if CommandLine.arguments.contains("--diagnostics") {
             runDiagnosticsAndExit()
         } else {
             let app = NSApplication.shared

@@ -62,10 +62,6 @@ public final class SharedSnapshotStore: @unchecked Sendable {
         return appSupport.appendingPathComponent("ChargeBar", isDirectory: true).appendingPathComponent("snapshot.json")
     }
 
-    public func snapshotFileURL() -> URL {
-        groupSnapshotFileURL() ?? legacySnapshotFileURL
-    }
-
     public func save(_ payload: SharedChargeBarPayload, reloadWidgets: Bool = true) {
         guard let data = try? encoder.encode(payload) else { return }
         var wrote = false

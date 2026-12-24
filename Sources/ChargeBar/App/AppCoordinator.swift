@@ -2,12 +2,34 @@ import Foundation
 import AppKit
 import Observation
 
+/// Isolated fast-ticking wattage state so 1s power-draw updates only redraw
+/// tiny wattage text leaves and never trigger SwiftUI diffs across Settings,
+/// Alerts, Care, Devices, or the full popover tree.
+@MainActor
+@Observable
+public final class LiveWattageState {
+    public var systemLoadWatts: Double = 0
+    public var batteryPowerWatts: Double = 0
+
+    public func update(systemLoad: Double, batteryPower: Double) {
+        if abs(systemLoad - systemLoadWatts) >= 0.05 {
+            systemLoadWatts = systemLoad
+        }
+        if abs(batteryPower - batteryPowerWatts) >= 0.05 {
+            batteryPowerWatts = batteryPower
+        }
+    }
+}
+
 @MainActor
 @Observable
 public final class AppCoordinator {
-    /// Snapshot published to the popover UI. Only updated while the popover is open,
-    /// so background ticks never trigger SwiftUI layout work.
+    /// Snapshot published to the Battery tab and popover header. Updated only
+    /// on full snapshots (10s when Battery tab is visible) or IOKit events —
+    /// never on 1s wattage ticks.
     public var battery: BatterySnapshot = .placeholder
+    /// Isolated fast-ticking wattage readout for the header pill and Energy tab.
+    public let liveWattage = LiveWattageState()
     /// Latest reading used by the menu bar, alerts, and widgets. Not observed by SwiftUI.
     @ObservationIgnored public private(set) var latestBattery: BatterySnapshot = .placeholder
     public var devices: [DeviceBattery] = []
@@ -15,19 +37,23 @@ public final class AppCoordinator {
     public var wirediOSStatus: String = "Checking USB iOS tools..."
     public var menuBarTheme: MenuBarTheme {
         didSet {
-            UserDefaults.standard.set(menuBarTheme.rawValue, forKey: "chargebar.menuBarTheme.v1")
+            guard menuBarTheme != oldValue else { return }
+            let theme = menuBarTheme
+            SettingsStore.shared.update { $0.menuBarTheme = theme }
             onMenuBarNeedsRedraw?()
         }
     }
 
     public let chargeLimit = ChargeLimitController()
+    public let energyMode = EnergyModeController()
     public let alertEngine = AlertEngine()
     public let alertPresenter = DynamicIslandAlertPresenter()
 
     public var wattageConfig: MenuBarWattageConfig {
         didSet {
             guard wattageConfig != oldValue else { return }
-            wattageConfig.save()
+            let cfg = wattageConfig
+            SettingsStore.shared.update { $0.wattageConfig = cfg }
             if wattageConfig.updateIntervalSeconds != oldValue.updateIntervalSeconds
                 || wattageConfig.showWattageInMenuBar != oldValue.showWattageInMenuBar {
                 scheduleFastTimer()
@@ -42,7 +68,8 @@ public final class AppCoordinator {
     public var appearanceMode: AppAppearanceMode {
         didSet {
             guard appearanceMode != oldValue else { return }
-            appearanceMode.save()
+            let mode = appearanceMode
+            SettingsStore.shared.update { $0.appearanceMode = mode }
             onAppearanceChanged?()
         }
     }
@@ -51,7 +78,8 @@ public final class AppCoordinator {
     public var menuBarPinnedDevice: String {
         didSet {
             guard menuBarPinnedDevice != oldValue else { return }
-            MenuBarDevicePin.save(menuBarPinnedDevice)
+            let pin = menuBarPinnedDevice
+            SettingsStore.shared.update { $0.menuBarPinnedDevice = pin }
             onMenuBarNeedsRedraw?()
         }
     }
@@ -78,44 +106,65 @@ public final class AppCoordinator {
     private var visibleTabIsEnergy = false
     public var systemPowerSeries: [Double] = []
     private var visibleTabIsDevices = false
+    private var visibleTabIsBattery = true
     private var lastTabIsEnergy = false
     private var lastTabIsDevices = false
+    private var lastTabIsBattery = true
 
     private var lastFullSnapshotAt = Date.distantPast
     private var lastEnergySampleAt = Date.distantPast
     private var lastChargeLimitEvalAt = Date.distantPast
     private var lastDevicePollAt = Date.distantPast
-    private var lastSnapshotSaveAt = Date.distantPast
-    private var lastWidgetReloadAt = Date.distantPast
-    private var lastWidgetPercentage: Int?
     private var lastWidgetSignature: String?
     private var deviceScanInFlight = false
     private var lastDeviceScanWasDetailed = false
 
     private static let idleFullSnapshotInterval: TimeInterval = 120
-    private static let visibleFullSnapshotInterval: TimeInterval = 5
+    private static let visibleFullSnapshotInterval: TimeInterval = 10
     private static let backgroundEnergyInterval: TimeInterval = 300
-    private static let visibleEnergyInterval: TimeInterval = 3
+    private static let visibleEnergyInterval: TimeInterval = 5
     private static let chargeLimitInterval: TimeInterval = 30
     private static let devicePollInterval: TimeInterval = 300
     private static let idleNoWattageInterval: TimeInterval = 60
 
     public init() {
-        if let raw = UserDefaults.standard.string(forKey: "chargebar.menuBarTheme.v1"),
-           let saved = MenuBarTheme(rawValue: raw) {
-            self.menuBarTheme = saved
-        } else {
-            self.menuBarTheme = .iPhonePill
-        }
-        self.wattageConfig = MenuBarWattageConfig.load()
-        self.appearanceMode = AppAppearanceMode.load()
-        self.menuBarPinnedDevice = MenuBarDevicePin.load()
+        let saved = SettingsStore.shared.load()
+        self.menuBarTheme = saved.menuBarTheme
+        self.wattageConfig = saved.wattageConfig
+        self.appearanceMode = saved.appearanceMode
+        self.menuBarPinnedDevice = saved.menuBarPinnedDevice
 
         alertEngine.onPresentAlert = { [weak self] payload in
             Task { @MainActor in
                 self?.alertPresenter.present(payload)
             }
         }
+        chargeLimit.onChargeLimitReached = { [weak self] limit, pct in
+            Task { @MainActor in
+                self?.alertEngine.notifyChargeLimitReached(limit: limit, percentage: pct)
+            }
+        }
+        chargeLimit.onConfigChanged = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.reapplyChargeLimit()
+            }
+        }
+    }
+
+    /// Immediately re-evaluates charge care after any charge limit setting
+    /// change (Top Up to 100%, enable toggle, limit slider, auto-discharge,
+    /// MagSafe LED), then refreshes the menu bar icon and widget snapshot.
+    public func reapplyChargeLimit() {
+        guard chargeLimit.hasBatteryReading else { return }
+        chargeLimit.evaluate(snapshot: latestBattery)
+        lastChargeLimitEvalAt = Date()
+        onMenuBarNeedsRedraw?()
+        publishSnapshot(force: false)
+    }
+
+    /// Shared entry point for the Battery tab, Care tab, and right-click menu.
+    public func toggleTopUpTo100() {
+        chargeLimit.toggleTopUpTo100()
     }
 
     public func start() {
@@ -129,8 +178,10 @@ public final class AppCoordinator {
         batteryReader.startPowerSourceNotifications { [weak self] in
             MainActor.assumeIsolated {
                 self?.refreshFull()
+                self?.energyMode.refresh()
             }
         }
+        energyMode.start()
 
         scheduleFastTimer()
 
@@ -142,8 +193,11 @@ public final class AppCoordinator {
     }
 
     public func stop() {
+        chargeLimit.restoreDefaultsOnQuit()
+        energyMonitor.flushHistoryOnQuit()
         GameControllerMonitor.shared.stop()
         batteryReader.stopPowerSourceNotifications()
+        energyMode.stop()
         fastTimer?.invalidate()
         energyTabTimer?.invalidate()
         fastTimer = nil
@@ -164,27 +218,27 @@ public final class AppCoordinator {
         }
         // Generous tolerance lets macOS coalesce wakeups with system timers.
         timer.tolerance = wattageConfig.showWattageInMenuBar
-            ? min(0.25, interval * 0.2)
+            ? min(0.35, interval * 0.25)
             : 10.0
         RunLoop.main.add(timer, forMode: .common)
         fastTimer = timer
     }
 
-    /// Single coalesced tick. When the popover is closed and wattage is visible,
-    /// ordinary ticks execute only a single 80-byte SMC PSTR read with zero IOKit
-    /// dictionary serialization and zero Task allocations.
+    /// Single coalesced tick. Ordinary ticks execute only a single 80-byte SMC
+    /// PSTR read with zero IOKit dictionary serialization and zero SwiftUI
+    /// updates outside the isolated LiveWattageState leaf.
     private func fastTick() {
         let now = Date()
-        let fullInterval = popoverVisible ? Self.visibleFullSnapshotInterval : Self.idleFullSnapshotInterval
+        let fullInterval = (popoverVisible && visibleTabIsBattery)
+            ? Self.visibleFullSnapshotInterval
+            : Self.idleFullSnapshotInterval
 
         if now.timeIntervalSince(lastFullSnapshotAt) >= fullInterval {
             refreshFull()
         } else if wattageConfig.showWattageInMenuBar, let watts = batteryReader.readSystemPowerWatts() {
             latestBattery.systemLoadWatts = watts
-            if popoverVisible {
-                var shown = latestBattery
-                shown.updatedAt = now
-                battery = shown
+            if popoverVisible && (visibleTabIsBattery || visibleTabIsEnergy) {
+                liveWattage.update(systemLoad: watts, batteryPower: latestBattery.batteryPowerWatts)
             }
             onMenuBarNeedsRedraw?()
         }
@@ -217,7 +271,10 @@ public final class AppCoordinator {
         lastFullSnapshotAt = Date()
         latestBattery = snap
         if popoverVisible {
-            battery = snap
+            liveWattage.update(systemLoad: snap.systemLoadWatts, batteryPower: snap.batteryPowerWatts)
+            if visibleTabIsBattery || headerSnapshotChanged(from: battery, to: snap) {
+                battery = snap
+            }
         }
         chargeLimit.evaluate(snapshot: snap)
         lastChargeLimitEvalAt = Date()
@@ -227,7 +284,16 @@ public final class AppCoordinator {
         publishSnapshot(force: false)
     }
 
-    /// Kept for callers that want an immediate refresh (popover open, Refresh button).
+    private func headerSnapshotChanged(from old: BatterySnapshot, to new: BatterySnapshot) -> Bool {
+        old.percentage != new.percentage
+            || old.isCharging != new.isCharging
+            || old.isPluggedIn != new.isPluggedIn
+            || old.fullyCharged != new.fullyCharged
+            || old.adapterName != new.adapterName
+            || old.timeRemainingMinutes != new.timeRemainingMinutes
+    }
+
+    /// Kept for callers that want an immediate refresh (Refresh button).
     public func refreshFast() {
         refreshFull()
     }
@@ -245,9 +311,9 @@ public final class AppCoordinator {
         let samples = energyMonitor.sample(
             systemLoadWatts: latestBattery.systemLoadWatts,
             limit: 12,
-            buildBreakdown: popoverVisible
+            buildBreakdown: popoverVisible && visibleTabIsEnergy
         )
-        if popoverVisible {
+        if popoverVisible && visibleTabIsEnergy {
             energyApps = samples
         }
         #endif
@@ -296,8 +362,7 @@ public final class AppCoordinator {
     }
 
     /// Writes the shared widget snapshot and reloads widgets only when something
-    /// a widget displays changed. No periodic rewrites: the widget reads the Mac
-    /// battery live from IOKit on each of its own timeline fetches.
+    /// a widget displays changed.
     private func publishSnapshot(force: Bool) {
         let now = Date()
         let signature = widgetSignature
@@ -310,9 +375,6 @@ public final class AppCoordinator {
             updatedAt: now
         )
         SharedSnapshotStore.shared.save(payload, reloadWidgets: true)
-        lastSnapshotSaveAt = now
-        lastWidgetReloadAt = now
-        lastWidgetPercentage = latestBattery.percentage
         lastWidgetSignature = signature
     }
 
@@ -320,23 +382,19 @@ public final class AppCoordinator {
 
     public func popoverDidOpen() {
         popoverVisible = true
+        energyMode.refresh()
         battery = latestBattery
-        #if MAS
-        systemPowerSeries = SystemPowerHistoryStore.shared.series(hours: 24 * 7)
-        #else
-        energyApps = energyMonitor.sample(systemLoadWatts: latestBattery.systemLoadWatts, limit: 12)
-        #endif
-        lastEnergySampleAt = Date()
+        liveWattage.update(systemLoad: latestBattery.systemLoadWatts, batteryPower: latestBattery.batteryPowerWatts)
         refreshFull()
-        refreshDevices(detailed: true)
-        // Restore the sampling mode for whichever tab is showing.
-        setVisibleTab(isEnergy: lastTabIsEnergy, isDevices: lastTabIsDevices)
+        // Only run Energy / detailed Device scans for whichever tab is actually visible.
+        setVisibleTab(isEnergy: lastTabIsEnergy, isDevices: lastTabIsDevices, isBattery: lastTabIsBattery)
     }
 
     public func popoverDidClose() {
         popoverVisible = false
         visibleTabIsEnergy = false
         visibleTabIsDevices = false
+        visibleTabIsBattery = false
         // Per-app energy samples are only shown in the popover, so drop them while closed.
         if !energyApps.isEmpty {
             energyApps = []
@@ -356,26 +414,34 @@ public final class AppCoordinator {
     public func setVisibleTab(isEnergy: Bool, isDevices: Bool, isBattery: Bool = false) {
         visibleTabIsEnergy = isEnergy
         visibleTabIsDevices = isDevices
+        visibleTabIsBattery = isBattery
         if isBattery && popoverVisible {
-            healthHistory = BatteryHealthHistoryStore.shared.loadRecords()
+            battery = latestBattery
+            liveWattage.update(systemLoad: latestBattery.systemLoadWatts, batteryPower: latestBattery.batteryPowerWatts)
+            if healthHistory.isEmpty {
+                healthHistory = BatteryHealthHistoryStore.shared.loadRecords()
+            }
         } else if !healthHistory.isEmpty && !isBattery {
             healthHistory = []
         }
         lastTabIsEnergy = isEnergy
         lastTabIsDevices = isDevices
-        if popoverVisible && isDevices && !lastDeviceScanWasDetailed {
+        lastTabIsBattery = isBattery
+        if popoverVisible && isDevices && (!lastDeviceScanWasDetailed || Date().timeIntervalSince(lastDevicePollAt) > 30) {
+            lastDevicePollAt = Date()
             refreshDevices(detailed: true)
         }
         energyTabTimer?.invalidate()
         energyTabTimer = nil
         guard popoverVisible && isEnergy else { return }
+        liveWattage.update(systemLoad: latestBattery.systemLoadWatts, batteryPower: latestBattery.batteryPowerWatts)
         sampleEnergy()
         let timer = Timer(timeInterval: Self.visibleEnergyInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.sampleEnergy()
             }
         }
-        timer.tolerance = 0.5
+        timer.tolerance = 1.0
         RunLoop.main.add(timer, forMode: .common)
         energyTabTimer = timer
     }
@@ -383,8 +449,14 @@ public final class AppCoordinator {
     // MARK: - Launch at Login
 
     public func refreshLaunchAtLoginStatus() {
-        launchAtLoginEnabled = LaunchAtLogin.isEnabled
-        launchAtLoginNeedsApproval = LaunchAtLogin.requiresApproval
+        let enabled = LaunchAtLogin.isEnabled
+        let needsApproval = LaunchAtLogin.requiresApproval
+        if launchAtLoginEnabled != enabled {
+            launchAtLoginEnabled = enabled
+        }
+        if launchAtLoginNeedsApproval != needsApproval {
+            launchAtLoginNeedsApproval = needsApproval
+        }
         if !launchAtLoginNeedsApproval && launchAtLoginMessage?.contains("approve") == true {
             launchAtLoginMessage = nil
         }
