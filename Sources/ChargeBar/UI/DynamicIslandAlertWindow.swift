@@ -23,103 +23,130 @@ public extension Color {
 
 // MARK: - Notch Geometry & Shape
 
+/// Side-wing alert geometry. On notched displays the alert is exactly as tall as the
+/// hardware notch: [left wing][notch][right wing], with nothing drawn below the notch.
 public struct NotchGeometry: Equatable, Sendable {
     public let hasNotch: Bool
     public let notchWidth: CGFloat
     public let notchHeight: CGFloat
+    /// Left and right wings are always the same width so the pill stays centered on the notch.
+    public let wingWidth: CGFloat
 
-    public static let shoulderRadius: CGFloat = 8
-    public static let bottomRadius: CGFloat = 16
-    /// Transparent margin around the panel so the soft bottom shadow is not clipped.
-    public static let shadowPadding: CGFloat = 20
+    public static let bottomRadius: CGFloat = 11
+    /// Transparent margin under the panel for the soft shadow (non-notched pill only).
+    public static let shadowPadding: CGFloat = 12
 
-    /// Height of the single content row that drops below the notch (notched) or below the top bezel.
-    public var contentHeight: CGFloat {
-        hasNotch ? 36 : 40
+    static let iconWidth: CGFloat = 15
+    static let iconGap: CGFloat = 6
+    static let outerPadding: CGFloat = 13
+    static let notchPadding: CGFloat = 11
+    static let dismissWidth: CGFloat = 12
+    static let dismissGap: CGFloat = 7
+
+    public init(hasNotch: Bool, notchWidth: CGFloat, notchHeight: CGFloat, wingWidth: CGFloat = 150) {
+        self.hasNotch = hasNotch
+        self.notchWidth = notchWidth
+        self.notchHeight = notchHeight
+        self.wingWidth = wingWidth
     }
 
-    /// Visible black body width when expanded: hugs the physical notch, growing only for the text.
-    public var expandedBodyWidth: CGFloat {
-        max(250, ceil(notchWidth + 76))
+    /// Notched: exactly the hardware notch height. Non-notched: a 34pt single-row top pill.
+    public var pillHeight: CGFloat {
+        hasNotch ? notchHeight : 34
     }
 
-    public var expandedShapeWidth: CGFloat {
-        expandedBodyWidth + Self.shoulderRadius * 2
+    /// Black bridge hidden behind the camera housing (zero on non-notched displays).
+    public var centerBridgeWidth: CGFloat {
+        hasNotch ? notchWidth : 0
     }
 
-    public var expandedShapeHeight: CGFloat {
-        notchHeight + contentHeight
+    public var expandedWidth: CGFloat {
+        wingWidth * 2 + centerBridgeWidth
     }
 
-    /// Collapsed state hides inside the notch (notched) or shrinks to a sliver at the top bezel.
-    public var collapsedShapeWidth: CGFloat {
-        hasNotch ? notchWidth : 120
+    /// Collapsed state hides inside the notch (notched) or shrinks to a short sliver at the top bezel.
+    public var collapsedWidth: CGFloat {
+        hasNotch ? notchWidth : 64
     }
 
-    public var collapsedShapeHeight: CGFloat {
-        hasNotch ? notchHeight : 4
+    public var bottomPadding: CGFloat {
+        hasNotch ? 0 : Self.shadowPadding
     }
 
     public var panelWidth: CGFloat {
-        expandedShapeWidth + Self.shadowPadding * 2
+        expandedWidth + Self.shadowPadding * 2
     }
 
     public var panelHeight: CGFloat {
-        expandedShapeHeight + Self.shadowPadding
+        pillHeight + bottomPadding
     }
 
-    public static func detect(for screen: NSScreen) -> NotchGeometry {
+    /// Room for the title inside the left wing.
+    public var titleSpace: CGFloat {
+        wingWidth - Self.outerPadding - Self.iconWidth - Self.iconGap - Self.notchPadding
+    }
+
+    /// Room for the badge inside the right wing, beside the dismiss glyph.
+    public var badgeSpace: CGFloat {
+        wingWidth - Self.outerPadding - Self.dismissWidth - Self.dismissGap - Self.notchPadding
+    }
+
+    public static func detect(for screen: NSScreen, payload: ActiveAlertPayload) -> NotchGeometry {
         let topInset = screen.safeAreaInsets.top
-        guard topInset > 0 else {
-            return NotchGeometry(hasNotch: false, notchWidth: 184, notchHeight: 0)
-        }
-        let detectedWidth: CGFloat
-        if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-            let gap = screen.frame.width - left.width - right.width
-            detectedWidth = min(260, max(160, ceil(gap)))
+        let base: NotchGeometry
+        if topInset > 0 {
+            let detectedWidth: CGFloat
+            if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+                let gap = screen.frame.width - left.width - right.width
+                detectedWidth = min(320, max(80, ceil(gap)))
+            } else {
+                detectedWidth = 190
+            }
+            base = NotchGeometry(hasNotch: true, notchWidth: detectedWidth, notchHeight: min(48, max(22, ceil(topInset))))
         } else {
-            detectedWidth = 190
+            base = NotchGeometry(hasNotch: false, notchWidth: 0, notchHeight: 0)
         }
-        return NotchGeometry(hasNotch: true, notchWidth: detectedWidth, notchHeight: ceil(topInset))
+        return base.sized(for: payload, screenWidth: screen.frame.width)
+    }
+
+    /// Sizes both wings to fit the title and badge on one line, clamped so the pill never
+    /// reaches the far menu bar items, and never narrower than the default wing.
+    public func sized(for payload: ActiveAlertPayload, screenWidth: CGFloat) -> NotchGeometry {
+        let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        let titleWidth = ceil((payload.title as NSString).size(withAttributes: [.font: titleFont]).width)
+        let badgeWidth = ceil((payload.badgeText as NSString).size(withAttributes: [.font: badgeFont]).width)
+
+        let leftNeeded = titleWidth + Self.outerPadding + Self.iconWidth + Self.iconGap + Self.notchPadding
+        let rightNeeded = badgeWidth + Self.outerPadding + Self.dismissWidth + Self.dismissGap + Self.notchPadding
+        let maxTotal = min(screenWidth * 0.44, 640)
+        let maxWing = max(96, floor((maxTotal - centerBridgeWidth) / 2))
+        let minWing = min(maxWing, hasNotch ? 136 : 128)
+        let wing = max(minWing, min(maxWing, max(leftNeeded, rightNeeded)))
+        return NotchGeometry(hasNotch: hasNotch, notchWidth: notchWidth, notchHeight: notchHeight, wingWidth: wing)
     }
 }
 
-/// Pure black top-bezel silhouette with a flat top edge, concave top shoulder
-/// ears that blend into the MacBook notch, and rounded bottom corners.
-struct NotchDropDownShape: Shape {
-    var shoulderRadius: CGFloat
+/// Pure black pill hanging from the top edge: flat top, rounded bottom outer corners.
+struct NotchWingShape: Shape {
     var bottomRadius: CGFloat
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(shoulderRadius, bottomRadius) }
-        set {
-            shoulderRadius = newValue.first
-            bottomRadius = newValue.second
-        }
+    var animatableData: CGFloat {
+        get { bottomRadius }
+        set { bottomRadius = newValue }
     }
 
     func path(in rect: CGRect) -> Path {
-        let sr = max(0, min(shoulderRadius, rect.width * 0.25, rect.height * 0.45))
-        let innerWidth = max(0, rect.width - sr * 2)
-        let br = max(0, min(bottomRadius, innerWidth * 0.5, rect.height - sr))
-
+        let br = max(0, min(bottomRadius, rect.width * 0.5, rect.height * 0.5))
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        if sr > 0 {
-            p.addArc(center: CGPoint(x: rect.minX, y: rect.minY + sr), radius: sr,
-                     startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-        }
-        p.addLine(to: CGPoint(x: rect.minX + sr, y: rect.maxY - br))
-        p.addArc(center: CGPoint(x: rect.minX + sr + br, y: rect.maxY - br), radius: br,
-                 startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
-        p.addLine(to: CGPoint(x: rect.maxX - sr - br, y: rect.maxY))
-        p.addArc(center: CGPoint(x: rect.maxX - sr - br, y: rect.maxY - br), radius: br,
-                 startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
-        p.addLine(to: CGPoint(x: rect.maxX - sr, y: rect.minY + sr))
-        if sr > 0 {
-            p.addArc(center: CGPoint(x: rect.maxX, y: rect.minY + sr), radius: sr,
-                     startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
-        }
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+        p.addArc(center: CGPoint(x: rect.maxX - br, y: rect.maxY - br), radius: br,
+                 startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+        p.addLine(to: CGPoint(x: rect.minX + br, y: rect.maxY))
+        p.addArc(center: CGPoint(x: rect.minX + br, y: rect.maxY - br), radius: br,
+                 startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
         p.closeSubpath()
         return p
     }
@@ -134,77 +161,123 @@ final class NotchAlertAnimationState {
     }
 }
 
-// MARK: - Compact Notch-Blended Alert View
+// MARK: - Side-Wing Notch Alert View
 
-/// One clean row tucked under the notch: [icon] Title ... Badge. The whole shape dismisses on click.
-struct NotchBlendedAlertView: View {
+/// [icon Title] [notch] [Badge ×]. Content lives only in the wings beside the notch.
+/// The whole pill dismisses on click.
+struct NotchWingAlertView: View {
     let payload: ActiveAlertPayload
     let geometry: NotchGeometry
     let animState: NotchAlertAnimationState
     let onDismiss: () -> Void
 
+    @State private var hovering = false
+
     private var accentColor: Color { Color(hex: payload.colorHex) }
+
+    /// SwiftUI compresses a line-limited Text next to flexible siblings even when it fits,
+    /// so titles that fit their wing are fixed to their ideal width; longer ones truncate.
+    private var titleFits: Bool {
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        return ceil((payload.title as NSString).size(withAttributes: [.font: font]).width) <= geometry.titleSpace
+    }
 
     var body: some View {
         let expanded = animState.expanded
-        let shapeWidth = expanded ? geometry.expandedShapeWidth : geometry.collapsedShapeWidth
-        let shapeHeight = expanded ? geometry.expandedShapeHeight : geometry.collapsedShapeHeight
-        let shape = NotchDropDownShape(
-            shoulderRadius: expanded ? NotchGeometry.shoulderRadius : 0,
-            bottomRadius: expanded ? NotchGeometry.bottomRadius : 4
-        )
+        let currentWidth = expanded ? geometry.expandedWidth : geometry.collapsedWidth
+        let shape = NotchWingShape(bottomRadius: NotchGeometry.bottomRadius)
 
         ZStack(alignment: .top) {
             shape
                 .fill(Color.black)
-                .frame(width: shapeWidth, height: shapeHeight)
-                .shadow(color: .black.opacity(expanded ? 0.35 : 0), radius: 10, x: 0, y: 4)
+                .frame(width: currentWidth, height: geometry.pillHeight)
+                .shadow(color: .black.opacity(!geometry.hasNotch && expanded ? 0.35 : 0), radius: 8, x: 0, y: 3)
 
-            HStack(spacing: 7) {
-                Group {
-                    if let category = payload.deviceCategory, category.usesCustomGlyph {
-                        DeviceCategoryIcon(category: category, size: 14, weight: .semibold)
-                    } else {
-                        Image(systemName: payload.sfSymbol)
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                }
-                .foregroundStyle(accentColor)
-                    .frame(width: 18)
-
-                Text(payload.title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer(minLength: 6)
-
-                Text(payload.badgeText)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(accentColor)
-                    .lineLimit(1)
-                    .fixedSize()
+            HStack(spacing: 0) {
+                leftWing
+                    .frame(width: geometry.wingWidth, height: geometry.pillHeight)
+                Color.clear
+                    .frame(width: geometry.centerBridgeWidth, height: geometry.pillHeight)
+                rightWing
+                    .frame(width: geometry.wingWidth, height: geometry.pillHeight)
             }
-            .padding(.horizontal, 14)
-            .frame(width: geometry.expandedBodyWidth, height: geometry.contentHeight)
-            .padding(.top, geometry.notchHeight)
+            .frame(width: geometry.expandedWidth, height: geometry.pillHeight)
+            // Reveal the wings outward from the notch as the black pill widens.
+            .mask(alignment: .center) {
+                Rectangle().frame(width: currentWidth, height: geometry.pillHeight)
+            }
             .opacity(expanded ? 1 : 0)
         }
-        .frame(width: geometry.expandedShapeWidth, height: geometry.expandedShapeHeight, alignment: .top)
+        .frame(width: geometry.expandedWidth, height: geometry.pillHeight, alignment: .top)
         .contentShape(Rectangle())
         .onTapGesture(perform: onDismiss)
+        .onHover { hovering = $0 }
         .help(payload.subtitle.isEmpty ? "Click to dismiss" : payload.subtitle)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(payload.title), \(payload.badgeText). \(payload.subtitle)")
         .accessibilityAddTraits(.isButton)
         .padding(.horizontal, NotchGeometry.shadowPadding)
-        .padding(.bottom, NotchGeometry.shadowPadding)
+        .padding(.bottom, geometry.bottomPadding)
         .frame(width: geometry.panelWidth, height: geometry.panelHeight, alignment: .top)
     }
-}
 
+    private var icon: some View {
+        Group {
+            if let category = payload.deviceCategory, category.usesCustomGlyph {
+                DeviceCategoryIcon(category: category, size: 14, weight: .semibold)
+            } else {
+                Image(systemName: payload.sfSymbol)
+                    .font(.system(size: 13.5, weight: .semibold))
+            }
+        }
+        .foregroundStyle(accentColor)
+        .frame(width: NotchGeometry.iconWidth)
+    }
+
+    /// Icon + title, kept close to the notch so short titles read as part of it.
+    private var leftWing: some View {
+        HStack(spacing: NotchGeometry.iconGap) {
+            icon
+            Group {
+                if titleFits {
+                    Text(payload.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                } else {
+                    Text(payload.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .foregroundStyle(.white)
+        }
+        .padding(.leading, NotchGeometry.outerPadding)
+        .padding(.trailing, NotchGeometry.notchPadding)
+        .frame(width: geometry.wingWidth, height: geometry.pillHeight, alignment: geometry.hasNotch ? .trailing : .leading)
+    }
+
+    /// Badge + hover dismiss, kept close to the notch.
+    private var rightWing: some View {
+        HStack(spacing: NotchGeometry.dismissGap) {
+            Text(payload.badgeText)
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(accentColor)
+                .lineLimit(1)
+                .fixedSize()
+            Image(systemName: "xmark")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.white.opacity(0.55))
+                .frame(width: NotchGeometry.dismissWidth)
+                .opacity(hovering ? 1 : 0)
+        }
+        .padding(.leading, NotchGeometry.notchPadding)
+        .padding(.trailing, NotchGeometry.outerPadding)
+        .frame(width: geometry.wingWidth, height: geometry.pillHeight, alignment: geometry.hasNotch ? .leading : .trailing)
+    }
+}
 // MARK: - Compact Pill View (Corner / Bottom Positions & Previews)
 
 struct DynamicIslandPillView: View {
@@ -362,7 +435,7 @@ public final class DynamicIslandAlertPresenter {
             self.glowWindow = glow
         }
 
-        // 2. Top-center alerts blend directly into the MacBook notch (or flush top bezel on non-notched displays)
+        // 2. Top-center alerts sit in the wings beside the MacBook notch (or a slim top pill on non-notched displays)
         if payload.position == .topCenter {
             presentNotchBlended(payload, on: screen)
         } else {
@@ -380,10 +453,10 @@ public final class DynamicIslandAlertPresenter {
     }
 
     private func presentNotchBlended(_ payload: ActiveAlertPayload, on screen: NSScreen) {
-        let geom = NotchGeometry.detect(for: screen)
+        let geom = NotchGeometry.detect(for: screen, payload: payload)
         let pad = NotchGeometry.shadowPadding
-        // Shape top is flush with the very top edge of the display (screen.frame.maxY);
-        // the panel adds transparent shadow padding on the sides and bottom only.
+        // Pill top is flush with the very top edge of the display (screen.frame.maxY);
+        // the panel adds transparent padding on the sides (and below, non-notched only).
         let frame = NSRect(
             x: round(screen.frame.midX - geom.panelWidth / 2),
             y: screen.frame.maxY - geom.panelHeight,
@@ -407,16 +480,17 @@ public final class DynamicIslandAlertPresenter {
         let animState = NotchAlertAnimationState(expanded: false)
         self.activeAnimState = animState
 
-        let view = NotchBlendedAlertView(payload: payload, geometry: geom, animState: animState) { [weak self] in
+        let view = NotchWingAlertView(payload: payload, geometry: geom, animState: animState) { [weak self] in
             self?.dismiss()
         }
         let hostingView = AlertPillHostingView(rootView: view)
-        // Only the visible black body (plus shoulders) takes clicks; shadow padding passes through.
+        // Only the visible black pill takes clicks; transparent padding passes through.
+        // Hosting view coordinates are bottom-left origin, so the pill starts above the bottom padding.
         hostingView.interactiveRect = NSRect(
             x: pad,
-            y: pad,
-            width: geom.expandedShapeWidth,
-            height: geom.expandedShapeHeight
+            y: geom.bottomPadding,
+            width: geom.expandedWidth,
+            height: geom.pillHeight
         )
         hostingView.sizingOptions = []
         panel.contentView = hostingView

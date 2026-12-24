@@ -27,6 +27,7 @@ Besides plans to support a wide range of mice, controllers, and keyboards, Charg
 
 ## What's New in 0.9.6
 
+* **Side-wing notch alerts.** Notch alerts now show their information on the sides of the notch instead of below it. On notched MacBooks the pill matches the notch height, with the icon and title on the left wing and the badge on the right wing, and springs outward from the notch. The notch width and height are measured from each display, so the pill lines up with the hardware notch across MacBook sizes and scaled resolutions. On displays without a notch, a compact single-row pill appears at the top center.
 * **Fixed widgets getting stuck after an update.** When ChargeBar was replaced in place by a newer build, macOS could keep the previous widget extension process running, which made every widget reload fail with "Bundle version did not match" and delayed retries by up to an hour. On launch, ChargeBar now retires any widget extension still running an older copy of its executable, so macOS relaunches the current build right away.
 * **Quicker widget reloads.** Battery percentage, charging and plug-in state, charge limit, and connected device changes now reload widgets within about 1.5 seconds. Wattage changes of 3 W or more refresh the widget, spaced at least 60 seconds apart to stay within WidgetKit's daily reload budget. Background accessory scans now run every 60 seconds instead of every 5 minutes, and opening the popover rescans accessories and reloads widgets right away.
 
@@ -84,7 +85,7 @@ Besides plans to support a wide range of mice, controllers, and keyboards, Charg
 
 **Custom Alerts and Screen Glow**
 * Set alerts at any percentage (such as 3%, 5%, 15%, 20%, or 80%) with custom colors, sounds, positions, and optional persistent display until dismissed.
-* Compact Dynamic Island style floating pills blended around the notch with an optional pulsing screen edge glow.
+* Compact side-wing alert pills that sit beside the MacBook notch at exactly the notch height, with the icon and title on the left and the badge on the right, plus an optional pulsing screen edge glow.
 * Lifecycle alerts for charger plug-in, unplug, high charge threshold, and high temperature.
 * Multiple alert profiles for different setups, plus an option to auto-dismiss default macOS low-battery popups.
 

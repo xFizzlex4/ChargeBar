@@ -42,7 +42,7 @@ enum ScreenshotRenderer {
             (
                 "dynamic-island-alert.png",
                 AnyView(DynamicIslandPreviewCanvas()),
-                CGSize(width: 760, height: 300)
+                CGSize(width: 1160, height: 260)
             ),
         ]
 
@@ -371,6 +371,7 @@ private struct NotchAlertPreviewBackdrop: View {
     let geometry: NotchGeometry
 
     var body: some View {
+        let geometry = geometry.sized(for: payload, screenWidth: 1512)
         ZStack(alignment: .top) {
             LinearGradient(
                 colors: [Color(red: 0.20, green: 0.26, blue: 0.38), Color(red: 0.10, green: 0.12, blue: 0.18)],
@@ -378,10 +379,19 @@ private struct NotchAlertPreviewBackdrop: View {
                 endPoint: .bottom
             )
             // Simulated menu bar
-            Rectangle()
-                .fill(Color.black.opacity(0.28))
-                .frame(height: max(24, geometry.notchHeight))
-            NotchBlendedAlertView(
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(Color.black.opacity(0.28))
+                    .frame(height: max(24, geometry.notchHeight))
+                if geometry.hasNotch {
+                    // Hairline marking the bottom of the notch / menu bar, proving nothing hangs below.
+                    Rectangle()
+                        .fill(Color.white.opacity(0.10))
+                        .frame(height: 1)
+                }
+                Spacer(minLength: 0)
+            }
+            NotchWingAlertView(
                 payload: payload,
                 geometry: geometry,
                 animState: NotchAlertAnimationState(expanded: true),
@@ -407,7 +417,7 @@ private struct DynamicIslandPreviewCanvas: View {
 
     var body: some View {
         let notched = NotchGeometry(hasNotch: true, notchWidth: 185, notchHeight: 32)
-        let plain = NotchGeometry(hasNotch: false, notchWidth: 184, notchHeight: 0)
+        let plain = NotchGeometry(hasNotch: false, notchWidth: 0, notchHeight: 0)
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 NotchAlertPreviewBackdrop(payload: payload("Charge Limit Reached", "Holding at 80% on adapter power", "80%", "leaf.fill", "#30D158"), geometry: notched)
