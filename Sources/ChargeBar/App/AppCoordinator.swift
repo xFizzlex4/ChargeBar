@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Observation
+import WidgetKit
 
 /// Isolated fast-ticking wattage state so 1s power-draw updates only redraw
 /// tiny wattage text leaves and never trigger SwiftUI diffs across Settings,
@@ -99,6 +100,8 @@ public final class AppCoordinator {
     private let energyMonitor = EnergyInsightsMonitor()
 
     private var fastTimer: Timer?
+
+    private var devicePollTimer: Timer?
     private var energyTabTimer: Timer?
 
     /// Set by the app delegate when the dropdown opens or closes.
@@ -116,6 +119,13 @@ public final class AppCoordinator {
     private var lastChargeLimitEvalAt = Date.distantPast
     private var lastDevicePollAt = Date.distantPast
     private var lastWidgetSignature: String?
+    /// Wattage last written to the widget snapshot, for the 3 W change threshold.
+    private var lastWidgetSystemWatts: Double?
+    private var lastWidgetAdapterWatts: Double?
+    private var lastWidgetBatteryWatts: Double?
+    private var widgetReloadTask: Task<Void, Never>?
+    private var wattageReloadTask: Task<Void, Never>?
+    private var lastWidgetReloadAt = Date.distantPast
     private var deviceScanInFlight = false
     private var lastDeviceScanWasDetailed = false
 
@@ -124,7 +134,16 @@ public final class AppCoordinator {
     private static let backgroundEnergyInterval: TimeInterval = 300
     private static let visibleEnergyInterval: TimeInterval = 5
     private static let chargeLimitInterval: TimeInterval = 30
-    private static let devicePollInterval: TimeInterval = 300
+    /// Background accessory scan (pmset + in-process HID reads, no system_profiler).
+    /// Runs on its own coalesced timer so widgets see connect/disconnect and
+    /// accessory battery changes within about a minute.
+    private static let devicePollInterval: TimeInterval = 60
+    /// Widget reloads are coalesced over this window so bursts of changes cost one reload.
+    private static let widgetReloadDebounce: Duration = .milliseconds(1500)
+    private static let widgetWattageDelta: Double = 3
+    /// System load swings several watts within seconds, so wattage-only widget
+    /// reloads are spaced at least this far apart. Real state changes are not delayed.
+    private static let widgetWattageReloadSpacing: TimeInterval = 60
     private static let idleNoWattageInterval: TimeInterval = 60
 
     public init() {
@@ -184,6 +203,7 @@ public final class AppCoordinator {
         energyMode.start()
 
         scheduleFastTimer()
+        scheduleDevicePollTimer()
 
         GameControllerMonitor.shared.onChange = { [weak self] in
             self?.refreshDevices(detailed: false)
@@ -199,6 +219,7 @@ public final class AppCoordinator {
         batteryReader.stopPowerSourceNotifications()
         energyMode.stop()
         fastTimer?.invalidate()
+        devicePollTimer?.invalidate()
         energyTabTimer?.invalidate()
         fastTimer = nil
         energyTabTimer = nil
@@ -224,6 +245,21 @@ public final class AppCoordinator {
         fastTimer = timer
     }
 
+    private func scheduleDevicePollTimer() {
+        let timer = Timer(timeInterval: Self.devicePollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.lastDevicePollAt = Date()
+                if !(self.popoverVisible && self.lastTabIsDevices) {
+                    self.refreshDevices(detailed: false)
+                }
+            }
+        }
+        timer.tolerance = 10
+        RunLoop.main.add(timer, forMode: .common)
+        devicePollTimer = timer
+    }
+
     /// Single coalesced tick. Ordinary ticks execute only a single 80-byte SMC
     /// PSTR read with zero IOKit dictionary serialization and zero SwiftUI
     /// updates outside the isolated LiveWattageState leaf.
@@ -235,12 +271,15 @@ public final class AppCoordinator {
 
         if now.timeIntervalSince(lastFullSnapshotAt) >= fullInterval {
             refreshFull()
-        } else if wattageConfig.showWattageInMenuBar, let watts = batteryReader.readSystemPowerWatts() {
+        } else if let watts = batteryReader.readSystemPowerWatts() {
             latestBattery.systemLoadWatts = watts
-            if popoverVisible && (visibleTabIsBattery || visibleTabIsEnergy) {
-                liveWattage.update(systemLoad: watts, batteryPower: latestBattery.batteryPowerWatts)
+            publishSnapshot(force: false)
+            if wattageConfig.showWattageInMenuBar {
+                if popoverVisible && (visibleTabIsBattery || visibleTabIsEnergy) {
+                    liveWattage.update(systemLoad: watts, batteryPower: latestBattery.batteryPowerWatts)
+                }
+                onMenuBarNeedsRedraw?()
             }
-            onMenuBarNeedsRedraw?()
         }
 
         if now.timeIntervalSince(lastChargeLimitEvalAt) >= Self.chargeLimitInterval {
@@ -361,31 +400,94 @@ public final class AppCoordinator {
         return parts.joined(separator: "|")
     }
 
-    /// Writes the shared widget snapshot and reloads widgets only when something
-    /// a widget displays changed.
+    /// Widgets show whole-watt power flow, so reload only when system or adapter
+    /// input wattage moved by at least 3 W since the last published snapshot.
+    private var widgetWattageChanged: Bool {
+        let b = latestBattery
+        if let last = lastWidgetSystemWatts, abs(b.systemLoadWatts - last) < Self.widgetWattageDelta,
+           let lastIn = lastWidgetAdapterWatts, abs(b.adapterInputWatts - lastIn) < Self.widgetWattageDelta,
+           let lastBatt = lastWidgetBatteryWatts, abs(b.batteryPowerWatts - lastBatt) < Self.widgetWattageDelta {
+            return false
+        }
+        return lastWidgetSystemWatts != nil
+    }
+
+    /// Writes the shared widget snapshot and schedules a widget reload only when
+    /// something a widget displays changed. Reloads are coalesced for 1.5 s.
     private func publishSnapshot(force: Bool) {
         let now = Date()
         let signature = widgetSignature
-        let changed = signature != lastWidgetSignature
-        guard force || changed else { return }
+        let signatureChanged = signature != lastWidgetSignature
+        let wattageChanged = widgetWattageChanged
+        guard force || signatureChanged || wattageChanged else { return }
         let payload = SharedChargeBarPayload(
             battery: latestBattery,
             devices: devices,
             chargeLimit: chargeLimit.config,
             updatedAt: now
         )
-        SharedSnapshotStore.shared.save(payload, reloadWidgets: true)
+        SharedSnapshotStore.shared.save(payload, reloadWidgets: false)
         lastWidgetSignature = signature
+        lastWidgetSystemWatts = latestBattery.systemLoadWatts
+        lastWidgetAdapterWatts = latestBattery.adapterInputWatts
+        lastWidgetBatteryWatts = latestBattery.batteryPowerWatts
+        if force || signatureChanged {
+            scheduleWidgetReload(immediately: force)
+        } else {
+            scheduleWattageWidgetReload()
+        }
+    }
+
+    /// Wattage-only change: reload now if the last reload was over 60 s ago,
+    /// otherwise once when that spacing has elapsed, using the newest snapshot.
+    private func scheduleWattageWidgetReload() {
+        guard wattageReloadTask == nil, widgetReloadTask == nil else { return }
+        let wait = Self.widgetWattageReloadSpacing - Date().timeIntervalSince(lastWidgetReloadAt)
+        if wait <= 0 {
+            lastWidgetReloadAt = Date()
+            WidgetCenter.shared.reloadAllTimelines()
+            return
+        }
+        wattageReloadTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            self.wattageReloadTask = nil
+            self.lastWidgetReloadAt = Date()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    private func scheduleWidgetReload(immediately: Bool) {
+        widgetReloadTask?.cancel()
+        wattageReloadTask?.cancel()
+        wattageReloadTask = nil
+        if immediately {
+            widgetReloadTask = nil
+            lastWidgetReloadAt = Date()
+            WidgetCenter.shared.reloadAllTimelines()
+            return
+        }
+        widgetReloadTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.widgetReloadDebounce)
+            guard !Task.isCancelled, let self else { return }
+            self.widgetReloadTask = nil
+            self.lastWidgetReloadAt = Date()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     // MARK: - Popover visibility
 
     public func popoverDidOpen() {
         popoverVisible = true
+        // User-initiated: refresh accessories and push the latest state to widgets now.
+        lastDevicePollAt = Date()
+        refreshDevices(detailed: false)
         energyMode.refresh()
         battery = latestBattery
         liveWattage.update(systemLoad: latestBattery.systemLoadWatts, batteryPower: latestBattery.batteryPowerWatts)
         refreshFull()
+        publishSnapshot(force: true)
         // Only run Energy / detailed Device scans for whichever tab is actually visible.
         setVisibleTab(isEnergy: lastTabIsEnergy, isDevices: lastTabIsDevices, isBattery: lastTabIsBattery)
     }

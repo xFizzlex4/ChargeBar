@@ -25,6 +25,11 @@ Besides plans to support a wide range of mice, controllers, and keyboards, Charg
   </tr>
 </table>
 
+## What's New in 0.9.6
+
+* **Fixed widgets getting stuck after an update.** When ChargeBar was replaced in place by a newer build, macOS could keep the previous widget extension process running, which made every widget reload fail with "Bundle version did not match" and delayed retries by up to an hour. On launch, ChargeBar now retires any widget extension still running an older copy of its executable, so macOS relaunches the current build right away.
+* **Quicker widget reloads.** Battery percentage, charging and plug-in state, charge limit, and connected device changes now reload widgets within about 1.5 seconds. Wattage changes of 3 W or more refresh the widget, spaced at least 60 seconds apart to stay within WidgetKit's daily reload budget. Background accessory scans now run every 60 seconds instead of every 5 minutes, and opening the popover rescans accessories and reloads widgets right away.
+
 ## What's New in 0.9.5
 
 * **23 new custom peripheral icons (24 total).** Added crisp monochrome vector icons for popular Bluetooth keyboards, mice, gaming controllers, and Apple Mac keyboards and mice across the Devices tab, menu bar pinning, alerts, and desktop widgets:
@@ -143,11 +148,11 @@ With wattage off, ChargeBar v0.9.0 used 6.8 times less CPU than Juicy, triggered
 
 Your numbers will vary with refresh speed, hardware, and what else is running.
 
-To keep idle draw low, ChargeBar splits menu bar rendering into a cached Core Animation icon layer and a `CATextLayer` for the live wattage text, and skips redrawing the status item when nothing visible changed. Ordinary 1 second ticks run a single zero-allocation 80-byte SMC `PSTR` read on one coalesced `RunLoop.main` timer with timer tolerance, while battery percentage, charging, and charger plug-in changes are driven by macOS `IOPSNotificationCreateRunLoopSource` events instead of polling. While the popover is closed, per-app energy history flushes only once every 30 minutes (and on quit) and releases its in-memory copy when idle. Background device checks run every 5 minutes while closed, detailed Bluetooth scans run only when you open the popover, and widgets reload only when displayed values change.
+To keep idle draw low, ChargeBar splits menu bar rendering into a cached Core Animation icon layer and a `CATextLayer` for the live wattage text, and skips redrawing the status item when nothing visible changed. Ordinary 1 second ticks run a single zero-allocation 80-byte SMC `PSTR` read on one coalesced `RunLoop.main` timer with timer tolerance, while battery percentage, charging, and charger plug-in changes are driven by macOS `IOPSNotificationCreateRunLoopSource` events instead of polling. While the popover is closed, per-app energy history flushes only once every 30 minutes (and on quit) and releases its in-memory copy when idle. Background device checks run every 60 seconds while closed, detailed Bluetooth scans run only when you open the popover, and widgets reload only when displayed values change.
 
 ## Download
 
-Grab the latest universal macOS build (`ChargeBar-v0.9.0-macOS-universal.zip`) from the [Releases](https://github.com/xFizzlex4/ChargeBar/releases) page, unzip it, and move `ChargeBar.app` into `/Applications`.
+Grab the latest universal macOS build (`ChargeBar-v0.9.6-macOS-universal.zip`) from the [Releases](https://github.com/xFizzlex4/ChargeBar/releases) page, unzip it, and move `ChargeBar.app` into `/Applications`.
 
 Note: The prebuilt v0.9.0 zip is ad-hoc signed so it runs locally without requiring notarization. On first launch, right-click `ChargeBar.app` and choose **Open** (or allow it in **System Settings > Privacy & Security**). To register the optional `SMAppService` SMC helper daemon for hardware charge limiting on older Macs or share App Groups with WidgetKit extensions, build from source with your own Apple Developer Team ID (see below).
 

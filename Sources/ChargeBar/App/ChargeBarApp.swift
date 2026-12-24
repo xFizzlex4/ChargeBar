@@ -43,6 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var lastIconTheme: MenuBarTheme?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // An in-place update replaces the widget extension on disk while macOS keeps
+        // the old extension process alive. Every timeline reload then fails with
+        // "Bundle version did not match" until that process exits, so retire it here.
+        StaleWidgetExtensionRetirer.retireIfReplaced()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.action = #selector(statusItemClicked(_:))
@@ -636,6 +640,39 @@ enum ChargeBarMain {
         } else {
             fputs("Failed to encode diagnostics report\n", stderr)
             exit(1)
+        }
+    }
+}
+
+/// Terminates a ChargeBar widget extension process that is still running an older
+/// copy of its executable after the app bundle was replaced. macOS relaunches the
+/// extension from disk on the next timeline reload. Only processes whose executable
+/// lives inside this app bundle are considered, and only when the mapped executable's
+/// inode differs from the file now on disk.
+enum StaleWidgetExtensionRetirer {
+    static func retireIfReplaced() {
+        let plugins = Bundle.main.bundleURL.appendingPathComponent("Contents/PlugIns").path + "/"
+        let count = proc_listallpids(nil, 0)
+        guard count > 0 else { return }
+        var pids = [pid_t](repeating: 0, count: Int(count) + 64)
+        let got = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        for pid in pids.prefix(Int(max(got, 0))) where pid > 0 {
+            var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { continue }
+            let path = String(cString: buf)
+            guard path.hasPrefix(plugins), path.hasSuffix(".appex/Contents/MacOS/ChargeBarWidgets")
+                    || path.hasSuffix(".appex/Contents/MacOS/ChargeBarWidgetsMAS") else { continue }
+            var region = proc_regionwithpathinfo()
+            let size = proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, 0, &region,
+                                    Int32(MemoryLayout<proc_regionwithpathinfo>.size))
+            guard size == MemoryLayout<proc_regionwithpathinfo>.size else { continue }
+            var disk = stat()
+            guard stat(path, &disk) == 0 else { continue }
+            let mapped = region.prp_vip.vip_vi.vi_stat
+            if mapped.vst_ino != disk.st_ino || mapped.vst_dev != UInt32(bitPattern: disk.st_dev) {
+                kill(pid, SIGTERM)
+                NSLog("ChargeBar: retired stale widget extension pid \(pid) left over from an earlier install")
+            }
         }
     }
 }
