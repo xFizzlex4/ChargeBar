@@ -35,7 +35,13 @@ public final class AppCoordinator {
     @ObservationIgnored public private(set) var latestBattery: BatterySnapshot = .placeholder
     public var devices: [DeviceBattery] = []
     public var energyApps: [EnergyAppSample] = []
-    public var wirediOSStatus: String = "Checking USB iOS tools..."
+    #if !MAS
+    /// Owns paused apps so they are always resumed, including when ChargeBar quits.
+    public let processController = AppProcessController()
+    #endif
+    /// Screenshot renderer only: expands one app row to show its helper processes.
+    public var energyPreviewExpandedBundle: String?
+    public var wirediOSStatus: String = "Checking iPhone and iPad connection..."
     public var menuBarTheme: MenuBarTheme {
         didSet {
             guard menuBarTheme != oldValue else { return }
@@ -215,6 +221,9 @@ public final class AppCoordinator {
     public func stop() {
         chargeLimit.restoreDefaultsOnQuit()
         energyMonitor.flushHistoryOnQuit()
+        #if !MAS
+        processController.resumeAllPausedProcesses()
+        #endif
         GameControllerMonitor.shared.stop()
         batteryReader.stopPowerSourceNotifications()
         energyMode.stop()
@@ -349,6 +358,7 @@ public final class AppCoordinator {
         // While closed nothing shows per-app samples, so only record history.
         let samples = energyMonitor.sample(
             systemLoadWatts: latestBattery.systemLoadWatts,
+            battery: latestBattery,
             limit: 12,
             buildBreakdown: popoverVisible && visibleTabIsEnergy
         )

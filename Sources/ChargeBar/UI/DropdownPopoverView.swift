@@ -670,9 +670,9 @@ private struct DevicesTabView: View {
             }
 
             #if !MAS
-            // Wired iOS status footer
+            // iOS status footer (USB or Wi-Fi)
             HStack(spacing: 8) {
-                Image(systemName: "cable.connector")
+                Image(systemName: "iphone")
                     .foregroundStyle(.secondary)
                 Text(coordinator.wirediOSStatus)
                     .font(.system(size: 10.5))
@@ -697,6 +697,7 @@ private struct DevicesTabView: View {
 private struct EnergyTabView: View {
     let coordinator: AppCoordinator
     @State private var energyTimeframe: EnergyTimeframe = .hours24
+    @State private var expandedBundleIDs: Set<String> = []
 
     private enum EnergyTimeframe: String, CaseIterable {
         case hours24 = "24h"
@@ -721,13 +722,18 @@ private struct EnergyTabView: View {
                         .monospacedDigit()
                 }
                 Spacer()
-                Picker("Range", selection: $energyTimeframe) {
-                    ForEach(EnergyTimeframe.allCases, id: \.self) { tf in
-                        Text(tf.rawValue).tag(tf)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Picker("Range", selection: $energyTimeframe) {
+                        ForEach(EnergyTimeframe.allCases, id: \.self) { tf in
+                            Text(tf.rawValue).tag(tf)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .frame(width: 140)
+                    Text(coordinator.battery.isPluggedIn ? "Est. %/hr on AC" : "Battery %/hr")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 140)
             }
             .padding(10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
@@ -739,40 +745,27 @@ private struct EnergyTabView: View {
                     .padding(.vertical, 20)
             } else {
                 ForEach(coordinator.energyApps) { app in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5) {
-                                Text(app.name)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .lineLimit(1)
-                                if app.isAnomaly {
-                                    Text("SPIKE")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.red.opacity(0.2), in: Capsule())
-                                        .foregroundStyle(.red)
+                    EnergyAppRow(
+                        app: app,
+                        sparkline: sparkline(for: app),
+                        isExpanded: expandedBundleIDs.contains(app.bundleId),
+                        controller: coordinator.processController,
+                        onToggleExpand: {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                if expandedBundleIDs.contains(app.bundleId) {
+                                    expandedBundleIDs.remove(app.bundleId)
+                                } else {
+                                    expandedBundleIDs.insert(app.bundleId)
                                 }
                             }
-                            Text(String(format: "CPU %.1f%% • %.0f wakeups/s", app.cpuPercent, app.wakeupsPerSec))
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        SparklineView(
-                            values: sparkline(for: app),
-                            color: app.isAnomaly ? .red : .accentColor
-                        )
-                        .frame(width: 64, height: 22)
-
-                        Text(String(format: "%.1f W", app.estimatedWatts))
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .frame(width: 44, alignment: .trailing)
-                    }
-                    .padding(9)
-                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                    )
                 }
+            }
+        }
+        .onAppear {
+            if let preview = coordinator.energyPreviewExpandedBundle {
+                expandedBundleIDs.insert(preview)
             }
         }
         #endif
@@ -786,6 +779,164 @@ private struct EnergyTabView: View {
         }
     }
 }
+
+#if !MAS
+private struct EnergyAppRow: View {
+    let app: EnergyAppSample
+    let sparkline: [Double]
+    let isExpanded: Bool
+    let controller: AppProcessController
+    let onToggleExpand: () -> Void
+
+    private static let maxChildRows = 8
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button(action: onToggleExpand) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .frame(width: 12, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(app.processCount > 1 ? 1 : 0)
+                .disabled(app.processCount <= 1)
+                .help(app.processCount > 1 ? "Show processes" : "")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(app.name)
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                        if app.isAnomaly {
+                            Text("SPIKE")
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.red.opacity(0.2), in: Capsule())
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                SparklineView(
+                    values: sparkline,
+                    color: app.isAnomaly ? .red : .accentColor
+                )
+                .frame(width: 44, height: 20)
+
+                Text(Self.formatPercentPerHour(app.percentPerHour))
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .frame(width: 58, alignment: .trailing)
+
+                if app.canControl {
+                    pauseButton
+                    Button {
+                        controller.quit(pid: app.pid)
+                    } label: {
+                        Image(systemName: "xmark.circle")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Quit \(app.name)")
+                }
+            }
+
+            if isExpanded {
+                processList
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(9)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    private var subtitle: String {
+        let cpu = String(format: "CPU %.1f%%", app.cpuPercent)
+        if app.processCount > 1 {
+            return "\(app.processCount) processes • \(cpu)"
+        }
+        return cpu
+    }
+
+    @ViewBuilder
+    private var pauseButton: some View {
+        let paused = controller.isPaused(app.bundleId)
+        Button {
+            controller.togglePause(bundleId: app.bundleId, pids: app.processIDs)
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: paused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                if paused {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text("\(controller.remainingSeconds(app.bundleId, now: context.date))s")
+                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                    }
+                }
+            }
+            .foregroundStyle(paused ? Color.orange : Color.secondary)
+            .padding(.horizontal, paused ? 5 : 2)
+            .frame(height: 18)
+            .background(paused ? Color.orange.opacity(0.16) : Color.clear, in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(paused ? "Resume \(app.name)" : "Pause \(app.name) for 60 seconds")
+    }
+
+    private var processList: some View {
+        let shown = Array(app.processes.prefix(Self.maxChildRows))
+        let hidden = max(0, app.processes.count - shown.count)
+        return VStack(alignment: .leading, spacing: 3) {
+            ForEach(shown) { process in
+                HStack(spacing: 6) {
+                    Text(process.name)
+                        .font(.system(size: 10.5))
+                        .lineLimit(1)
+                    Text("pid \(process.pid)")
+                        .font(.system(size: 9.5, design: .rounded))
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                    Spacer(minLength: 4)
+                    Text(String(format: "CPU %.1f%%", process.cpuPercent))
+                        .font(.system(size: 9.5, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Text(Self.formatPercentPerHour(process.percentPerHour))
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .frame(width: 58, alignment: .trailing)
+                }
+            }
+            if hidden > 0 {
+                Text("+\(hidden) more")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.leading, 20)
+        .padding(.top, 2)
+    }
+
+    static func formatPercentPerHour(_ value: Double) -> String {
+        if value > 0 && value < 0.1 { return "<0.1%/hr" }
+        return String(format: "%.1f%%/hr", max(0, value))
+    }
+}
+#endif
 
 private struct SparklineView: View {
     let values: [Double]

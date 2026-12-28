@@ -17,6 +17,7 @@
 		46491657A71229785D5AEFE5 /* IOKitBatteryReader.swift */ = {isa = PBXBuildFile; fileRef = 8FDB4393BDD90F0C18229B7D /* IOKitBatteryReader.swift */; };
 		88F8D550D82D28394742D00B /* DeviceBatteryMonitor.swift */ = {isa = PBXBuildFile; fileRef = 01300AB77C8F718D614E4FD8 /* DeviceBatteryMonitor.swift */; };
 		DD39D69A82B0B10F761C5C8D /* EnergyInsightsMonitor.swift */ = {isa = PBXBuildFile; fileRef = 5325208751F2954538B4A40E /* EnergyInsightsMonitor.swift */; };
+		A9CC2E7EC7E6827CC6E29345 /* AppProcessController.swift */ = {isa = PBXBuildFile; fileRef = F17B8D075BB15D6B4A398927 /* AppProcessController.swift */; };
 		068236DCA364C9395010E037 /* ChargeLimitController.swift */ = {isa = PBXBuildFile; fileRef = 0D3052FDDB4E4D03A50A824F /* ChargeLimitController.swift */; };
 		C401A63656D9B0C44AF9865A /* NativeChargeLimitClient.swift */ = {isa = PBXBuildFile; fileRef = 8787CFAD0260CD0CFD6A74D9 /* NativeChargeLimitClient.swift */; };
 		D5084F68DEE0EF1466D26C07 /* EnergyModeController.swift */ = {isa = PBXBuildFile; fileRef = 709DAED2C7C628B1E275F06C /* EnergyModeController.swift */; };
@@ -70,6 +71,7 @@
 		F86C36249C7BBC1756BF1FD6 /* IOKitBatteryReader.swift */ = {isa = PBXBuildFile; fileRef = 8FDB4393BDD90F0C18229B7D /* IOKitBatteryReader.swift */; };
 		EF5110F40AD3CEEC57F12EE2 /* DeviceBatteryMonitor.swift */ = {isa = PBXBuildFile; fileRef = 01300AB77C8F718D614E4FD8 /* DeviceBatteryMonitor.swift */; };
 		03B4E0E69896A0B3A6FFB64C /* EnergyInsightsMonitor.swift */ = {isa = PBXBuildFile; fileRef = 5325208751F2954538B4A40E /* EnergyInsightsMonitor.swift */; };
+		EFFF5E9B6EAE8BB69E6E2876 /* AppProcessController.swift */ = {isa = PBXBuildFile; fileRef = F17B8D075BB15D6B4A398927 /* AppProcessController.swift */; };
 		871E3A8619BFC7079A9BD38F /* ChargeLimitController.swift */ = {isa = PBXBuildFile; fileRef = 0D3052FDDB4E4D03A50A824F /* ChargeLimitController.swift */; };
 		3FC54063135D40C71BFA8454 /* NativeChargeLimitClient.swift */ = {isa = PBXBuildFile; fileRef = 8787CFAD0260CD0CFD6A74D9 /* NativeChargeLimitClient.swift */; };
 		DA4A46DA11519A014DF058FB /* EnergyModeController.swift */ = {isa = PBXBuildFile; fileRef = 709DAED2C7C628B1E275F06C /* EnergyModeController.swift */; };
@@ -188,6 +190,7 @@
 		8FDB4393BDD90F0C18229B7D /* IOKitBatteryReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = IOKitBatteryReader.swift; path = Sources/ChargeBar/Core/IOKitBatteryReader.swift; sourceTree = "<group>"; };
 		01300AB77C8F718D614E4FD8 /* DeviceBatteryMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceBatteryMonitor.swift; path = Sources/ChargeBar/Core/DeviceBatteryMonitor.swift; sourceTree = "<group>"; };
 		5325208751F2954538B4A40E /* EnergyInsightsMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EnergyInsightsMonitor.swift; path = Sources/ChargeBar/Core/EnergyInsightsMonitor.swift; sourceTree = "<group>"; };
+		F17B8D075BB15D6B4A398927 /* AppProcessController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppProcessController.swift; path = Sources/ChargeBar/Core/AppProcessController.swift; sourceTree = "<group>"; };
 		0D3052FDDB4E4D03A50A824F /* ChargeLimitController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChargeLimitController.swift; path = Sources/ChargeBar/Core/ChargeLimitController.swift; sourceTree = "<group>"; };
 		8787CFAD0260CD0CFD6A74D9 /* NativeChargeLimitClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NativeChargeLimitClient.swift; path = Sources/ChargeBar/Core/NativeChargeLimitClient.swift; sourceTree = "<group>"; };
 		709DAED2C7C628B1E275F06C /* EnergyModeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EnergyModeController.swift; path = Sources/ChargeBar/Core/EnergyModeController.swift; sourceTree = "<group>"; };
@@ -318,6 +321,7 @@
 				8FDB4393BDD90F0C18229B7D,
 				01300AB77C8F718D614E4FD8,
 				5325208751F2954538B4A40E,
+				F17B8D075BB15D6B4A398927,
 				0D3052FDDB4E4D03A50A824F,
 				8787CFAD0260CD0CFD6A74D9,
 				709DAED2C7C628B1E275F06C,
@@ -516,6 +520,7 @@
 				46491657A71229785D5AEFE5,
 				88F8D550D82D28394742D00B,
 				DD39D69A82B0B10F761C5C8D,
+				A9CC2E7EC7E6827CC6E29345,
 				068236DCA364C9395010E037,
 				C401A63656D9B0C44AF9865A,
 				D5084F68DEE0EF1466D26C07,
@@ -573,6 +578,7 @@
 				F86C36249C7BBC1756BF1FD6,
 				EF5110F40AD3CEEC57F12EE2,
 				03B4E0E69896A0B3A6FFB64C,
+				EFFF5E9B6EAE8BB69E6E2876,
 				871E3A8619BFC7079A9BD38F,
 				3FC54063135D40C71BFA8454,
 				DA4A46DA11519A014DF058FB,
@@ -661,11 +667,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBar.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBar-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac;
 				PRODUCT_NAME = ChargeBar;
 			};
@@ -676,11 +682,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBar.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBar-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac;
 				PRODUCT_NAME = ChargeBar;
 			};
@@ -690,11 +696,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBarWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBarWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks");
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.widgets;
 				PRODUCT_NAME = ChargeBarWidgets;
 				SKIP_INSTALL = YES;
@@ -705,11 +711,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBarWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBarWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks");
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.widgets;
 				PRODUCT_NAME = ChargeBarWidgets;
 				SKIP_INSTALL = YES;
@@ -720,10 +726,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBarHelper-Info.plist";
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.helper;
 				PRODUCT_NAME = app.chargebar.mac.helper;
 				SKIP_INSTALL = YES;
@@ -734,10 +740,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBarHelper-Info.plist";
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.helper;
 				PRODUCT_NAME = app.chargebar.mac.helper;
 				SKIP_INSTALL = YES;
@@ -749,11 +755,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBarMAS.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBar-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac;
 				PRODUCT_NAME = ChargeBarMAS;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "MAS $(inherited)";
@@ -766,11 +772,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBarMAS.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBar-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac;
 				PRODUCT_NAME = ChargeBarMAS;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "MAS $(inherited)";
@@ -782,11 +788,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBarWidgetsMAS.entitlements;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBarWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks");
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.widgets;
 				PRODUCT_NAME = ChargeBarWidgetsMAS;
 				SKIP_INSTALL = YES;
@@ -798,11 +804,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Resources/ChargeBarWidgetsMAS.entitlements;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Resources/ChargeBarWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks");
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.chargebar.mac.widgets;
 				PRODUCT_NAME = ChargeBarWidgetsMAS;
 				SKIP_INSTALL = YES;

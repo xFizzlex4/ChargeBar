@@ -317,8 +317,28 @@ public struct EnergyHistoryPoint: Codable, Equatable, Sendable {
     }
 }
 
+/// One process that belongs to an app (the app itself or one of its helpers).
+public struct EnergyProcessSample: Codable, Equatable, Identifiable, Sendable {
+    public var id: Int32 { pid }
+    public var pid: Int32
+    /// Short display name, with a redundant "<App> " prefix removed ("Helper (Renderer)").
+    public var name: String
+    public var percentPerHour: Double
+    public var cpuPercent: Double
+    /// Fraction of the parent app's measured activity, 0...1.
+    public var energyShare: Double
+
+    public init(pid: Int32, name: String, percentPerHour: Double, cpuPercent: Double, energyShare: Double) {
+        self.pid = pid
+        self.name = name
+        self.percentPerHour = percentPerHour
+        self.cpuPercent = cpuPercent
+        self.energyShare = energyShare
+    }
+}
+
 public struct EnergyAppSample: Codable, Equatable, Identifiable, Sendable {
-    public var id: String { "\(bundleId)#\(pid)" }
+    public var id: String { bundleId }
     public var pid: Int32
     public var bundleId: String
     public var name: String
@@ -344,7 +364,11 @@ public struct EnergyAppSample: Codable, Equatable, Identifiable, Sendable {
         baselineScore: Double,
         history24h: [Double] = [],
         history7d: [Double] = [],
-        history30d: [Double] = []
+        history30d: [Double] = [],
+        percentPerHour: Double = 0,
+        processes: [EnergyProcessSample] = [],
+        processIDs: [Int32] = [],
+        canControl: Bool = false
     ) {
         self.pid = pid
         self.bundleId = bundleId
@@ -358,7 +382,22 @@ public struct EnergyAppSample: Codable, Equatable, Identifiable, Sendable {
         self.history24h = history24h
         self.history7d = history7d
         self.history30d = history30d
+        self.percentPerHour = percentPerHour
+        self.processes = processes
+        self.processIDs = processIDs.isEmpty ? [pid] : processIDs
+        self.processCount = self.processIDs.count
+        self.canControl = canControl
     }
+
+    /// Estimated battery percentage points per hour attributed to this app.
+    public var percentPerHour: Double = 0
+    /// Processes in this app's group, sorted by drain (the app itself included).
+    public var processes: [EnergyProcessSample] = []
+    /// Every PID in the group, used by Pause so helpers stop together with the app.
+    public var processIDs: [Int32] = []
+    public var processCount: Int = 1
+    /// True when Pause/Quit may target this app (user-owned, not ChargeBar, not critical system UI).
+    public var canControl: Bool = false
 }
 
 // MARK: - Alerts & Profiles

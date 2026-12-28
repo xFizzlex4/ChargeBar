@@ -136,9 +136,7 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
                 #if MAS
                 let (wiredDevices, wiredStatus): ([DeviceBattery], String) = ([], "")
                 #else
-                let (wiredDevices, wiredStatus) = includeDetailedScans
-                    ? self.scanWirediOSDevices()
-                    : ([], "Plug in over USB and open this tab to read wired iPhone or iPad health")
+                let (wiredDevices, wiredStatus) = self.cachedOrFreshiOSDevices(fresh: includeDetailedScans)
                 #endif
                 for w in wiredDevices {
                     byName[w.id] = w
@@ -450,16 +448,87 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
     }
 
     #if !MAS
-    private func scanWirediOSDevices() -> ([DeviceBattery], String) {
+    private struct iOSScanCache {
+        var devices: [DeviceBattery] = []
+        var status: String = ""
+        var scannedAt: Date?
+        /// Last successful reading per UDID, kept briefly when a listed device stops answering.
+        var lastGood: [String: (device: DeviceBattery, udid: String, at: Date)] = [:]
+    }
+
+    private let iosCacheLock = NSLock()
+    private var iosCache = iOSScanCache()
+    /// Background widget refreshes re-scan iOS devices at most this often.
+    private static let iosBackgroundRefreshInterval: TimeInterval = 300
+    private static let iosStaleReadingTTL: TimeInterval = 15 * 60
+    private static let iosCommandTimeout: TimeInterval = 2.8
+    private static let iosSetupHint = "Plug in over USB, or enable \"Show this iPhone when on Wi-Fi\" in Finder once for wireless battery & health."
+
+    /// Detailed scans (Devices tab open, manual refresh) always query USB and Wi-Fi fresh.
+    /// Background scans reuse the cached result until it is 5 minutes old, so the
+    /// 60-second widget refresh does not wake a Wi-Fi iPhone every minute.
+    private func cachedOrFreshiOSDevices(fresh: Bool) -> ([DeviceBattery], String) {
+        iosCacheLock.lock()
+        let cached = iosCache
+        iosCacheLock.unlock()
+
+        if !fresh, let at = cached.scannedAt,
+           Date().timeIntervalSince(at) < Self.iosBackgroundRefreshInterval {
+            return (cached.devices, cached.status)
+        }
+
+        let result = scanWirediOSDevices(previous: cached)
+        iosCacheLock.lock()
+        iosCache = result
+        iosCacheLock.unlock()
+        return (result.devices, result.status)
+    }
+
+    private static func parseUDIDs(_ output: String?) -> [String] {
+        guard let output else { return [] }
+        var seen = Set<String>()
+        var ids: [String] = []
+        for line in output.components(separatedBy: .newlines) {
+            let id = line.trimmingCharacters(in: .whitespaces)
+            // UDIDs are hex plus dashes; skip stray log lines.
+            guard id.count >= 8, id.allSatisfy({ $0.isHexDigit || $0 == "-" }), !seen.contains(id) else { continue }
+            seen.insert(id)
+            ids.append(id)
+        }
+        return ids
+    }
+
+    private func scanWirediOSDevices(previous: iOSScanCache) -> iOSScanCache {
+        let now = Date()
+        let idPaths = ["/opt/homebrew/bin/idevice_id", "/usr/local/bin/idevice_id"]
         let infoPaths = ["/opt/homebrew/bin/ideviceinfo", "/usr/local/bin/ideviceinfo"]
         let diagPaths = ["/opt/homebrew/bin/idevicediagnostics", "/usr/local/bin/idevicediagnostics"]
         guard let infoBin = infoPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            return ([], "Install libimobiledevice (brew install libimobiledevice) for wired iPhone/iPad battery health.")
+            return iOSScanCache(devices: [], status: "Install libimobiledevice (brew install libimobiledevice) for iPhone and iPad battery health over USB or Wi-Fi.", scannedAt: now)
         }
         let diagBin = diagPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) })
+        let idBin = idPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) })
 
-        guard let basicOut = runProcess(infoBin, arguments: [], timeout: 4.0), !basicOut.isEmpty else {
-            return ([], "No wired iPhone or iPad detected over USB.")
+        // (udid, isNetwork). USB wins when the same device shows up on both.
+        var targets: [(udid: String?, network: Bool)] = []
+        if let idBin {
+            let usbOut = runProcess(idBin, arguments: ["-l"], timeout: Self.iosCommandTimeout)
+            let netOut = runProcess(idBin, arguments: ["-n"], timeout: Self.iosCommandTimeout)
+            if usbOut == nil && netOut == nil {
+                // Discovery itself failed or timed out. Keep the previous result briefly.
+                if let at = previous.scannedAt, now.timeIntervalSince(at) < Self.iosStaleReadingTTL {
+                    var kept = previous
+                    kept.scannedAt = now
+                    return kept
+                }
+                return iOSScanCache(devices: [], status: Self.iosSetupHint, scannedAt: now)
+            }
+            let usb = Self.parseUDIDs(usbOut)
+            let net = Self.parseUDIDs(netOut).filter { !usb.contains($0) }
+            targets = usb.map { ($0, false) } + net.map { ($0, true) }
+        } else {
+            // No idevice_id: fall back to the first USB device, as before.
+            targets = [(nil, false)]
         }
 
         func extract(_ text: String, key: String) -> String? {
@@ -471,45 +540,79 @@ public final class DeviceBatteryMonitor: @unchecked Sendable {
             return nil
         }
 
-        let name = extract(basicOut, key: "DeviceName") ?? "iOS Device"
-        let productType = extract(basicOut, key: "ProductType") ?? ""
-        let cat: DeviceCategory = productType.lowercased().contains("ipad") ? .iPad : .iPhone
+        var devices: [DeviceBattery] = []
+        var labels: [String] = []
+        var lastGood: [String: (device: DeviceBattery, udid: String, at: Date)] = [:]
+        var usedIDs = Set<String>()
 
-        let battOut = runProcess(infoBin, arguments: ["-q", "com.apple.mobile.battery"], timeout: 4.0) ?? ""
-        let pct = Int(extract(battOut, key: "BatteryCurrentCapacity") ?? "") ?? 0
-        let isCharging = (extract(battOut, key: "BatteryIsCharging") ?? "").lowercased() == "true"
+        for target in targets {
+            var base: [String] = []
+            if target.network { base.append("-n") }
+            if let udid = target.udid { base += ["-u", udid] }
+            let cacheKey = target.udid ?? "usb-default"
 
-        var health: WiredDeviceHealth? = nil
-        if let diagBin,
-           let xmlOut = runProcess(diagBin, arguments: ["ioregentry", "AppleSmartBattery"], timeout: 5.0),
-           let data = xmlOut.data(using: .utf8),
-           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-           let ioReg = plist["IORegistry"] as? [String: Any] {
-            let cycles = (ioReg["CycleCount"] as? NSNumber)?.intValue ?? 0
-            let design = (ioReg["DesignCapacity"] as? NSNumber)?.intValue ?? 0
-            let nomMax = (ioReg["NominalChargeCapacity"] as? NSNumber)?.intValue ?? 0
-            let rawTemp = (ioReg["Temperature"] as? NSNumber)?.intValue
-            let tempC = rawTemp.map { Double($0) / 100.0 }
-            let healthPct = design > 0 ? min(100.0, (Double(nomMax) / Double(design)) * 100.0) : 100.0
-            health = WiredDeviceHealth(
-                cycleCount: cycles,
-                healthPercent: healthPct,
-                temperatureC: tempC,
-                designCapacityMAh: design,
-                nominalMaxCapacityMAh: nomMax
+            let basicOut = runProcess(infoBin, arguments: base, timeout: Self.iosCommandTimeout) ?? ""
+            let battOut = basicOut.isEmpty ? "" : (runProcess(infoBin, arguments: base + ["-q", "com.apple.mobile.battery"], timeout: Self.iosCommandTimeout) ?? "")
+            guard !basicOut.isEmpty, let pct = Int(extract(battOut, key: "BatteryCurrentCapacity") ?? "") else {
+                // Listed (often from the Bonjour cache) but asleep, locked, or out of range.
+                if let old = previous.lastGood[cacheKey], now.timeIntervalSince(old.at) < Self.iosStaleReadingTTL,
+                   !usedIDs.contains(old.device.id) {
+                    usedIDs.insert(old.device.id)
+                    devices.append(old.device)
+                    lastGood[cacheKey] = old
+                    labels.append("\(old.device.name) (\(target.network ? "Wi-Fi" : "USB"), last reading)")
+                }
+                continue
+            }
+
+            let name = extract(basicOut, key: "DeviceName") ?? "iOS Device"
+            let productType = extract(basicOut, key: "ProductType") ?? ""
+            let cat: DeviceCategory = productType.lowercased().contains("ipad") ? .iPad : .iPhone
+            let isCharging = (extract(battOut, key: "BatteryIsCharging") ?? "").lowercased() == "true"
+
+            var health: WiredDeviceHealth? = nil
+            if let diagBin,
+               let xmlOut = runProcess(diagBin, arguments: base + ["ioregentry", "AppleSmartBattery"], timeout: Self.iosCommandTimeout),
+               let data = xmlOut.data(using: .utf8),
+               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+               let ioReg = plist["IORegistry"] as? [String: Any] {
+                let cycles = (ioReg["CycleCount"] as? NSNumber)?.intValue ?? 0
+                let design = (ioReg["DesignCapacity"] as? NSNumber)?.intValue ?? 0
+                let nomMax = (ioReg["NominalChargeCapacity"] as? NSNumber)?.intValue ?? 0
+                let rawTemp = (ioReg["Temperature"] as? NSNumber)?.intValue
+                let tempC = rawTemp.map { Double($0) / 100.0 }
+                let healthPct = design > 0 ? min(100.0, (Double(nomMax) / Double(design)) * 100.0) : 100.0
+                health = WiredDeviceHealth(
+                    cycleCount: cycles,
+                    healthPercent: healthPct,
+                    temperatureC: tempC,
+                    designCapacityMAh: design,
+                    nominalMaxCapacityMAh: nomMax
+                )
+            }
+            if health == nil, let old = previous.lastGood[cacheKey]?.device.wiredHealth {
+                health = old
+            }
+
+            var id = "wired-ios-\(normalizeName(name))"
+            if usedIDs.contains(id), let udid = target.udid { id += "-\(udid.suffix(6).lowercased())" }
+            usedIDs.insert(id)
+            let dev = DeviceBattery(
+                id: id,
+                name: name,
+                category: cat,
+                percentage: pct,
+                isCharging: isCharging,
+                isConnected: true,
+                wiredHealth: health
             )
+            devices.append(dev)
+            lastGood[cacheKey] = (dev, cacheKey, now)
+            labels.append("\(name) (\(target.network ? "Wi-Fi" : "USB"))")
         }
 
-        let dev = DeviceBattery(
-            id: "wired-ios-\(normalizeName(name))",
-            name: name,
-            category: cat,
-            percentage: pct,
-            isCharging: isCharging,
-            isConnected: true,
-            wiredHealth: health
-        )
-        return ([dev], "Connected via USB: \(name)")
+        let status = labels.isEmpty ? Self.iosSetupHint : "Connected: " + labels.joined(separator: ", ")
+        return iOSScanCache(devices: devices, status: status, scannedAt: now, lastGood: lastGood)
     }
-#endif
+    #endif
 }

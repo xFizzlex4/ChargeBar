@@ -25,6 +25,12 @@ Besides plans to support a wide range of mice, controllers, and keyboards, Charg
   </tr>
 </table>
 
+## What's New in 0.9.7
+
+* **Per-app battery drain in %/hr.** The Energy tab now shows how much battery each app uses per hour. The number is a 60 second time weighted average, so a short spike does not make it jump, and the SPIKE badge still marks sudden bursts. Helper processes are grouped under their parent app. Click an app with more than one process to see its helpers with their own CPU and %/hr.
+* **Pause and Quit from the Energy tab.** Each app row has a Pause button that freezes the app and its helpers for 60 seconds, with a countdown you can click to resume early. Paused apps also resume if ChargeBar quits. A Quit button asks the app to quit normally. ChargeBar itself and core macOS processes cannot be paused or quit. These controls are only in the direct download build.
+* **iPhone and iPad battery over Wi-Fi.** With `libimobiledevice` installed, ChargeBar now finds an iPhone or iPad over Wi-Fi as well as USB, and shows its battery percentage, charging state, cycle count, and battery health. Connect the device once, tap Trust, and turn on "Show this iPhone when on Wi-Fi" in Finder. If the same device is on USB and Wi-Fi, the USB connection is used. Background checks reuse a 5 minute cache, and the last good reading is kept for a short time if the device is asleep.
+
 ## What's New in 0.9.6
 
 * **Side-wing notch alerts.** Notch alerts now show their information on the sides of the notch instead of below it. On notched MacBooks the pill matches the notch height, with the icon and title on the left wing and the badge on the right wing, and springs outward from the notch. The notch width and height are measured from each display, so the pill lines up with the hardware notch across MacBook sizes and scaled resolutions. On displays without a notch, a compact single-row pill appears at the top center.
@@ -103,10 +109,12 @@ Besides plans to support a wide range of mice, controllers, and keyboards, Charg
 **Connected Devices**
 * Tracks connected Mac, AirPods (with Left, Right, and Case breakdown), Beats, iPhone/iPad, Apple keyboards, mice, and trackpads (every Magic Keyboard model, Apple Wireless Keyboard, Mighty Mouse, Magic Mouse, Magic Trackpad), popular Bluetooth keyboards and mice (Logitech MX Keys S, MX Mechanical Mini, MX Keys Mini, Keychron K2, NuPhy Air75 V3, Logitech MX Master 4, MX Anywhere 3S, Pebble Mouse 2 M350s, Lift, Keychron M3 Mini, Razer Basilisk V3 X HyperSpeed), and gaming controllers (DualSense, DualSense Edge, DualShock 4, Xbox Wireless, Xbox Elite Series 2, Switch Pro, Joy-Con, 8BitDo Pro 3, 8BitDo Pro 2, 8BitDo SN30 Pro, GameSir Nova Lite, SteelSeries Nimbus+), sorted by lowest charge first.
 * Per-device low battery and full charge alert thresholds, plus menu bar pinning for any connected device or the lowest-charge device.
-* When an iPhone or iPad is connected over USB and `libimobiledevice` is installed, ChargeBar also shows its real battery health, cycle count, temperature, and mAh capacity.
+* When an iPhone or iPad is connected over USB or Wi-Fi and `libimobiledevice` is installed, ChargeBar also shows its real battery health, cycle count, temperature, and mAh capacity.
 
 **Energy Insights**
 * Samples per-process energy draw using `proc_pid_rusage` alongside live system wattage.
+* Shows each app's estimated battery drain in %/hr, smoothed with a 60 second time weighted average, and groups helper processes under their parent app. Expand an app to see its helpers.
+* Pause an app and its helpers for 60 seconds, or quit it, right from its row (direct download build only).
 * Displays 24-hour, 7-day, and 30-day sparklines and highlights apps that spike above their normal baseline.
 
 **Widgets, Shortcuts, and Focus**
@@ -153,7 +161,7 @@ To keep idle draw low, ChargeBar splits menu bar rendering into a cached Core An
 
 ## Download
 
-Grab the latest universal macOS build (`ChargeBar-v0.9.6-macOS-universal.zip`) from the [Releases](https://github.com/xFizzlex4/ChargeBar/releases) page, unzip it, and move `ChargeBar.app` into `/Applications`.
+Grab the latest universal macOS build (`ChargeBar-v0.9.7-macOS-universal.zip`) from the [Releases](https://github.com/xFizzlex4/ChargeBar/releases) page, unzip it, and move `ChargeBar.app` into `/Applications`.
 
 Note: The prebuilt v0.9.0 zip is ad-hoc signed so it runs locally without requiring notarization. On first launch, right-click `ChargeBar.app` and choose **Open** (or allow it in **System Settings > Privacy & Security**). To register the optional `SMAppService` SMC helper daemon for hardware charge limiting on older Macs or share App Groups with WidgetKit extensions, build from source with your own Apple Developer Team ID (see below).
 
@@ -195,15 +203,15 @@ The `ChargeBarMAS` scheme builds a sandboxed app and widget pair using `Resource
 xcodebuild -project ChargeBar.xcodeproj -scheme ChargeBarMAS -configuration Release build
 ```
 
-### Optional: Wired iPhone and iPad Battery Health
+### Optional: iPhone and iPad Battery Health over USB or Wi-Fi
 
-To read battery health, cycle count, and temperature from a USB-connected iPhone or iPad, install `libimobiledevice` via Homebrew:
+To read battery health, cycle count, and temperature from an iPhone or iPad over USB or Wi-Fi, install `libimobiledevice` via Homebrew:
 
 ```bash
 brew install libimobiledevice
 ```
 
-Plug in your iOS device and tap **Trust** on the device. ChargeBar detects `idevicediagnostics` automatically.
+Plug in your iOS device and tap **Trust** on the device. For Wi-Fi, also turn on **Show this iPhone when on Wi-Fi** in Finder, then you can unplug it. ChargeBar detects `ideviceinfo` and `idevicediagnostics` automatically.
 
 ## CLI Diagnostics
 

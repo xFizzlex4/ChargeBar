@@ -111,6 +111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        #if !MAS
+        // Never leave another app frozen if ChargeBar paused it.
+        coordinator.processController.resumeAllPausedProcesses()
+        #endif
         coordinator.stop()
     }
 
@@ -601,11 +605,11 @@ enum ChargeBarMain {
 
         let battery = batteryReader.readSnapshot()
         // Take two quick energy samples 0.4s apart so delta CPU/energy is real
-        _ = energyMonitor.sample(systemLoadWatts: battery.systemLoadWatts, limit: 12)
+        _ = energyMonitor.sample(systemLoadWatts: battery.systemLoadWatts, battery: battery, limit: 12)
         // Let GameController.framework deliver already-connected controllers before reading them.
         GCController.shouldMonitorBackgroundEvents = true
         RunLoop.main.run(until: Date().addingTimeInterval(1.0))
-        let topApps = Array(energyMonitor.sample(systemLoadWatts: battery.systemLoadWatts, limit: 5))
+        let topApps = Array(energyMonitor.sample(systemLoadWatts: battery.systemLoadWatts, battery: battery, limit: 5))
 
         let scanBox = DiagnosticsScanBox()
         MainActor.assumeIsolated {

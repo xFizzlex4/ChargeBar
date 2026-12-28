@@ -148,25 +148,36 @@ enum ScreenshotRenderer {
         ]
         c.wirediOSStatus = "USB iOS health active (1 device)"
 
+        c.energyPreviewExpandedBundle = "com.brave.Browser"
         c.energyApps = [
             EnergyAppSample(
                 pid: 101,
-                bundleId: "com.apple.dt.Xcode",
-                name: "Xcode",
+                bundleId: "com.brave.Browser",
+                name: "Brave Browser",
                 energyScore: 68.4,
                 estimatedWatts: 4.82,
-                cpuPercent: 34.2,
+                cpuPercent: 41.6,
                 wakeupsPerSec: 410,
                 isAnomaly: true,
                 baselineScore: 28.0,
                 history24h: [12, 18, 22, 19, 31, 45, 58, 68, 64, 52, 61, 68],
                 history7d: [24, 30, 28, 35, 42, 39, 68],
-                history30d: [20, 22, 26, 25, 31, 29, 34, 38, 41, 68]
+                history30d: [20, 22, 26, 25, 31, 29, 34, 38, 41, 68],
+                percentPerHour: 2.4,
+                processes: [
+                    EnergyProcessSample(pid: 101, name: "Brave Browser", percentPerHour: 0.9, cpuPercent: 15.2, energyShare: 0.37),
+                    EnergyProcessSample(pid: 141, name: "Helper (Renderer)", percentPerHour: 0.7, cpuPercent: 12.4, energyShare: 0.29),
+                    EnergyProcessSample(pid: 142, name: "Helper (Renderer)", percentPerHour: 0.4, cpuPercent: 7.1, energyShare: 0.17),
+                    EnergyProcessSample(pid: 143, name: "Helper (GPU)", percentPerHour: 0.3, cpuPercent: 4.6, energyShare: 0.11),
+                    EnergyProcessSample(pid: 144, name: "Helper", percentPerHour: 0.1, cpuPercent: 2.3, energyShare: 0.06),
+                ],
+                processIDs: [101, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153],
+                canControl: true
             ),
             EnergyAppSample(
                 pid: 102,
-                bundleId: "com.apple.Safari",
-                name: "Safari",
+                bundleId: "com.apple.dt.Xcode",
+                name: "Xcode",
                 energyScore: 31.5,
                 estimatedWatts: 2.34,
                 cpuPercent: 14.8,
@@ -175,12 +186,19 @@ enum ScreenshotRenderer {
                 baselineScore: 26.0,
                 history24h: [18, 24, 29, 27, 25, 30, 33, 28, 31, 29, 32, 31],
                 history7d: [25, 27, 26, 29, 28, 30, 31],
-                history30d: [24, 26, 25, 28, 27, 29, 30, 28, 31, 31]
+                history30d: [24, 26, 25, 28, 27, 29, 30, 28, 31, 31],
+                percentPerHour: 1.1,
+                processes: [
+                    EnergyProcessSample(pid: 102, name: "Xcode", percentPerHour: 0.8, cpuPercent: 10.1, energyShare: 0.7),
+                    EnergyProcessSample(pid: 160, name: "SourceKitService", percentPerHour: 0.3, cpuPercent: 4.7, energyShare: 0.3),
+                ],
+                processIDs: [102, 160],
+                canControl: true
             ),
             EnergyAppSample(
                 pid: 103,
-                bundleId: "com.tinyspeck.slackmacgap",
-                name: "Slack",
+                bundleId: "com.hnc.Discord",
+                name: "Discord",
                 energyScore: 19.2,
                 estimatedWatts: 1.41,
                 cpuPercent: 7.6,
@@ -189,7 +207,14 @@ enum ScreenshotRenderer {
                 baselineScore: 17.5,
                 history24h: [14, 16, 15, 19, 18, 21, 17, 20, 18, 19, 18, 19],
                 history7d: [16, 18, 17, 19, 18, 17, 19],
-                history30d: [15, 16, 17, 18, 17, 18, 19, 18, 19, 19]
+                history30d: [15, 16, 17, 18, 17, 18, 19, 18, 19, 19],
+                percentPerHour: 0.6,
+                processes: [
+                    EnergyProcessSample(pid: 103, name: "Discord", percentPerHour: 0.3, cpuPercent: 3.4, energyShare: 0.5),
+                    EnergyProcessSample(pid: 171, name: "Helper (Renderer)", percentPerHour: 0.3, cpuPercent: 4.2, energyShare: 0.5),
+                ],
+                processIDs: [103, 171, 172, 173],
+                canControl: true
             ),
             EnergyAppSample(
                 pid: 104,
@@ -203,7 +228,9 @@ enum ScreenshotRenderer {
                 baselineScore: 10.2,
                 history24h: [8, 9, 10, 11, 12, 10, 11, 9, 10, 12, 11, 11],
                 history7d: [9, 10, 11, 10, 11, 10, 11],
-                history30d: [9, 10, 10, 11, 10, 11, 10, 11, 11, 11]
+                history30d: [9, 10, 10, 11, 10, 11, 10, 11, 11, 11],
+                percentPerHour: 0.3,
+                canControl: true
             ),
             EnergyAppSample(
                 pid: 105,
@@ -211,13 +238,15 @@ enum ScreenshotRenderer {
                 name: "Terminal",
                 energyScore: 6.2,
                 estimatedWatts: 0.42,
-                cpuPercent: 2.3,
-                wakeupsPerSec: 44,
+                cpuPercent: 0.4,
+                wakeupsPerSec: 12,
                 isAnomaly: false,
                 baselineScore: 5.8,
                 history24h: [4, 5, 6, 5, 7, 6, 5, 6, 5, 6, 7, 6],
                 history7d: [5, 6, 5, 6, 6, 5, 6],
-                history30d: [5, 5, 6, 6, 5, 6, 6, 6, 6, 6]
+                history30d: [5, 5, 6, 6, 5, 6, 6, 6, 6, 6],
+                percentPerHour: 0.04,
+                canControl: true
             ),
         ]
 
